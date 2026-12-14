@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,6 +111,14 @@ fun WallpaperPreview(
             }
         }
     }
+
+    // Some phones report no navigation bar inside a full-screen dialog, so the bar's own height is the floor.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val navRes = remember {
+        val id = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+    }
+    var controlsPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -182,7 +191,7 @@ fun WallpaperPreview(
             if (!animated) liveRef[0] = null
 
             AnimatedVisibility(withHome, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
-                MockHome(vm)
+                MockHome(vm, with(density) { controlsPx.toDp() })
             }
 
             // Top bar: back, name, home screen toggle.
@@ -217,13 +226,14 @@ fun WallpaperPreview(
                 }
             }
 
-            // Bottom: page dots and the set button.
+            // Bottom: page dots and the set button, kept clear of the navigation bar and within thumb reach.
+            val navPx = maxOf(WindowInsets.navigationBarsIgnoringVisibility.getBottom(density), navRes)
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .onSizeChanged { controlsPx = it.height }
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = with(density) { navPx.toDp() } + 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (!withHome) {
@@ -280,7 +290,7 @@ private fun MiniSwitch(on: Boolean) {
 /** A stand-in home screen: your dimming, a dot clock and a row of your own icons. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun MockHome(vm: LauncherViewModel) {
+private fun MockHome(vm: LauncherViewModel, bottomGap: androidx.compose.ui.unit.Dp) {
     val p = LocalPalette.current
     val prefs = vm.prefs
     val icons = remember(vm.layout.items, vm.appsByKey, vm.apps) {
@@ -296,8 +306,8 @@ private fun MockHome(vm: LauncherViewModel) {
             Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                .padding(top = 90.dp, bottom = 96.dp, start = 24.dp, end = 24.dp),
+                // The home screen sits above the buttons, so nothing overlaps.
+                .padding(top = 90.dp, bottom = bottomGap + 8.dp, start = 24.dp, end = 24.dp),
         ) {
             DotMatrixText(time, dotPitch = 7.dp, color = p.fg)
             Spacer(Modifier.height(10.dp))

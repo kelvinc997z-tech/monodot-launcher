@@ -109,8 +109,16 @@ fun MonodotTheme(prefs: Prefs, content: @Composable () -> Unit) {
     // The configuration changes when the wallpaper colours do, so this picks up a new wallpaper.
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val you = prefs.materialYou && android.os.Build.VERSION.SDK_INT >= 31
-    val p = remember(dark, accent, you, config) {
-        if (you) runCatching { dynamicPalette(context, dark) }.getOrElse { palette(dark, accent) } else palette(dark, accent)
+    // Monodot's own reading of the wallpaper comes first, then the colours Android reports for it,
+    // and only then the phone's system colours, which some phones don't change with the wallpaper.
+    val fallback = remember(you, config) { if (you) YouColors.stored(context) ?: YouColors.fromSystem(context) else null }
+    val seed = if (you) YouColors.seed ?: fallback else null
+    val p = remember(dark, accent, you, config, seed) {
+        when {
+            !you -> palette(dark, accent)
+            seed != null -> YouColors.palette(seed, dark)
+            else -> runCatching { dynamicPalette(context, dark) }.getOrElse { palette(dark, accent) }
+        }
     }
     val scheme = if (dark) darkColorScheme(
         primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.fg,

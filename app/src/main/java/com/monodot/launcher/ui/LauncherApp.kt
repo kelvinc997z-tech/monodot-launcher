@@ -85,6 +85,7 @@ import com.monodot.launcher.data.WidgetType
 import com.monodot.launcher.system.HomeRole
 import com.monodot.launcher.system.LockService
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.monodot.launcher.system.StatusBar
 import com.monodot.launcher.system.StatusIcons
 import com.monodot.launcher.system.startSafely
@@ -485,8 +486,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 now - BlurState.touchedAt > 450 && now - BlurState.focusAt > 450 &&
                 life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         }
-        LaunchedEffect(wantScreen, atHome, resumed.intValue, prefs.blurStrength, homeCalm) {
-            if (!wantScreen || !atHome || !homeCalm) return@LaunchedEffect
+        // Material You also reads its colours from this picture.
+        val wantColours = prefs.materialYou && Build.VERSION.SDK_INT >= 30 && LockService.canCapture
+        LaunchedEffect(wantScreen, wantColours, atHome, resumed.intValue, prefs.blurStrength, homeCalm) {
+            if (!(wantScreen || wantColours) || !atHome || !homeCalm) return@LaunchedEffect
             kotlinx.coroutines.delay(450)
             var fresh = false
             while (true) {
@@ -501,6 +504,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                             runCatching { blurScreenPicture(shot, strength) }.getOrNull().also { shot.recycle() }
                         }
                         if (made != null) {
+                            if (wantColours) runCatching { YouColors.offer(context, made.asAndroidBitmap()) }
                             screenBlur = made
                             if (!fresh) withContext(kotlinx.coroutines.Dispatchers.IO) { ScreenBlurStore.save(context, made) }
                             fresh = true
