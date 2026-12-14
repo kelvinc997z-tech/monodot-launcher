@@ -1,5 +1,10 @@
 package com.monodot.launcher.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.windowInsetsPadding
 import android.content.Intent
 import android.os.Bundle
@@ -216,7 +221,21 @@ fun HomeScreen(
     val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // Where the finger is on the home screen, watched without taking the touch, for the trash at the top.
+    val finger = remember { mutableStateOf(Offset(0f, Float.MAX_VALUE)) }
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = ev.changes.firstOrNull { it.pressed } ?: continue
+                        finger.value = c.position
+                    }
+                }
+            },
+    ) {
         val maxWidth = this.maxWidth
         val maxHeight = this.maxHeight
         val cols = prefs.homeColumns.coerceIn(3, 6)
@@ -302,8 +321,21 @@ fun HomeScreen(
             val h = ((m.h * cellPx + grow.value.y) / cellPx).roundToInt().coerceIn(1, 6)
             return w to h
         }
+        // The finger is over the trash at the top: anywhere above the bottom of the bar, with some room.
+        val trashPx = with(density) { (topInset + 12.dp + 52.dp + 20.dp).toPx() }
+        val overTrash by remember(movingId, trashPx) { derivedStateOf { movingId != null && dragging && finger.value.y < trashPx } }
+        LaunchedEffect(overTrash) { if (overTrash) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
         fun dropAt(id: Long, thenExit: Boolean) {
+            if (dragging && finger.value.y < trashPx) {
+                // Let go over the trash: take it off the home screen.
+                dragging = false
+                onMovingChange(null)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero) }
+                vm.removeHomeItem(id)
+                return
+            }
             dragging = false
             val cur = placedNow.firstOrNull { it.item.id == id }
             if (thenExit) { settlingId = id; onMovingChange(null) }
@@ -530,21 +562,43 @@ fun HomeScreen(
 
         // A bar at the top while moving.
         AnimatedVisibility(movingId != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+            // While you drag, the bar becomes the trash: let go over it to take the item off the home screen.
+            val trashShown = dragging
+            val hot = overTrash
+            val bg by animateColorAsState(if (hot) p.accent else p.cardHigh, label = "trash")
             Row(
                 Modifier
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                    .graphicsLayer { val k = if (hot) 1.08f else 1f; scaleX = k; scaleY = k }
                     .clip(RoundedCornerShape(26.dp))
-                    .background(p.cardHigh)
-                    .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .background(bg)
+                    .padding(start = 18.dp, end = if (trashShown) 18.dp else 6.dp, top = 6.dp, bottom = 6.dp)
+                    .heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+              if (trashShown) {
+                val ink = if (hot) p.onAccent else p.fg
+                Canvas(Modifier.size(16.dp, 18.dp)) {
+                    val s = 1.6.dp.toPx()
+                    val w = size.width; val h = size.height
+                    // A small bin: lid, handle and body.
+                    drawLine(ink, Offset(0f, h * 0.2f), Offset(w, h * 0.2f), s, StrokeCap.Round)
+                    drawLine(ink, Offset(w * 0.35f, h * 0.05f), Offset(w * 0.65f, h * 0.05f), s, StrokeCap.Round)
+                    drawRoundRect(ink, Offset(w * 0.12f, h * 0.32f), Size(w * 0.76f, h * 0.66f), CornerRadius(s * 1.5f), style = Stroke(s))
+                    drawLine(ink, Offset(w * 0.4f, h * 0.48f), Offset(w * 0.4f, h * 0.82f), s, StrokeCap.Round)
+                    drawLine(ink, Offset(w * 0.6f, h * 0.48f), Offset(w * 0.6f, h * 0.82f), s, StrokeCap.Round)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(if (hot) "Let go to remove" else "Drag here to remove", color = ink, fontSize = 14.sp)
+              } else {
                 Text(
                     if (moving?.item?.isApp == true) "Drag to move" else "Drag to move, corner to resize",
                     color = p.fg, fontSize = 14.sp,
                 )
                 Spacer(Modifier.width(12.dp))
                 PillButton("Done") { exitMove() }
+              }
             }
         }
 

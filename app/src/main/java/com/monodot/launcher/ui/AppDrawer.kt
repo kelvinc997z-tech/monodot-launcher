@@ -181,8 +181,6 @@ fun AppDrawer(
     }
 
     val menu: @Composable androidx.compose.foundation.layout.ColumnScope.(AppEntry, () -> Unit) -> Unit = { app, close ->
-        if (vm.layout.contains(app.key)) MenuItem("Remove from home") { close(); vm.layout.removeApp(app.key) }
-        else MenuItem("Add to home") { close(); vm.layout.addApp(app.key) }
         MenuItem("Rename") { close(); renaming = app }
         MenuItem("Text size") { close(); sizing = app }
         MenuItem("Hide") { close(); vm.setHidden(app, true) }
