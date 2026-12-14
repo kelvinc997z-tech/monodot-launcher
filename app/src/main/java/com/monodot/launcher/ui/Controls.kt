@@ -177,37 +177,42 @@ fun <T> ChoiceRow(title: String?, options: List<Pair<T, String>>, selected: T, s
                 Text("›", color = p.fg3, fontSize = 20.sp)
             }
         }
-        if (open) {
-            AlertDialog(
-                onDismissRequest = { open = false },
-                containerColor = p.cardHigh,
-                shape = RoundedCornerShape(28.dp),
-                title = { Text(title ?: "", color = p.fg) },
-                text = {
-                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
-                        options.forEach { (value, label) ->
-                            val on = value == selected
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                    .clickable { onSelect(value); open = false }
-                                    .padding(vertical = 12.dp, horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier.size(20.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.fg3, CircleShape).padding(5.dp)
-                                        .clip(CircleShape).background(if (on) p.accent else androidx.compose.ui.graphics.Color.Transparent),
-                                )
-                                Spacer(Modifier.width(14.dp))
-                                Text(label, color = p.fg, fontSize = 16.sp)
-                            }
-                        }
-                    }
-                },
-                confirmButton = {},
-                dismissButton = { PillButton("Cancel", primary = false) { open = false } },
-            )
-        }
+        if (open) ChoiceDialog(title ?: "", options, selected, onSelect) { open = false }
     }
+}
+
+/** A popup list of choices with round radio marks, like the phone's own settings. */
+@Composable
+fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.cardHigh,
+        shape = RoundedCornerShape(28.dp),
+        title = { Text(title, color = p.fg) },
+        text = {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                options.forEach { (value, label) ->
+                    val on = value == selected
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelect(value); onDismiss() }
+                            .padding(vertical = 12.dp, horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(20.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.fg3, CircleShape).padding(5.dp)
+                                .clip(CircleShape).background(if (on) p.accent else androidx.compose.ui.graphics.Color.Transparent),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(label, color = p.fg, fontSize = 16.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { PillButton("Cancel", primary = false) { onDismiss() } },
+    )
 }
 
 private fun Modifier.widthInMax(max: androidx.compose.ui.unit.Dp) = this.then(Modifier.widthIn(max = max))

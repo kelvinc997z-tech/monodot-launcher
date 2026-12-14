@@ -469,8 +469,15 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
                     .background(p.card)
                     .padding(vertical = 6.dp),
             ) {
+                var languagePopup by remember { mutableStateOf(false) }
+                if (languagePopup) {
+                    ChoiceDialog(
+                        "Language", listOf("system" to "System", "en" to "English", "id" to "Indonesian"), vm.prefs.language,
+                        { vm.prefs.language = it },
+                    ) { languagePopup = false }
+                }
                 group.forEachIndexed { i, t ->
-                    MenuRow(t, summary(vm, t)) { open(t) }
+                    MenuRow(t, summary(vm, t)) { if (t == SettingsTab.LANGUAGE) languagePopup = true else open(t) }
                     if (i < group.lastIndex) {
                         Box(Modifier.padding(start = 76.dp, end = 18.dp).fillMaxWidth().height(1.dp).background(p.line))
                     }
