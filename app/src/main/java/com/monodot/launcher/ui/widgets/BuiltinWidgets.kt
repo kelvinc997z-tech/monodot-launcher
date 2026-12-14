@@ -188,37 +188,13 @@ private fun Label(text: String, size: TextUnit, color: Color = LocalW.current.fg
 /** Dot text scaled to fit [maxW] x [maxH]. */
 @Composable
 private fun FitDots(text: String, maxW: Dp, maxH: Dp, color: Color = LocalW.current.fg, maxPitch: Dp = 12.dp, animate: Boolean = true) {
-    val font = com.monodot.launcher.ui.LocalWidgetFont.current
-    if (font != null) { FitText(text, maxW, maxH, color, font, maxPitch); return }
+    // Big numbers and dot words always stay dots; the widget font is for the small text under them.
     val laid = remember(text) { DotFont.layout(text) }
     val cols = laid.columns.coerceAtLeast(1)
     val pitch = min(min(maxW / cols, maxH / laid.rows), maxPitch)
     DotMatrixText(text, dotPitch = pitch, color = color, animate = animate)
 }
 
-/** Text in the widget's font, as large as fits [maxW] x [maxH], about as tall as the dots would be. */
-@Composable
-private fun FitText(text: String, maxW: Dp, maxH: Dp, color: Color, font: androidx.compose.ui.text.font.FontFamily, maxPitch: Dp) {
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val base = androidx.compose.ui.text.TextStyle(
-        fontFamily = font, fontWeight = FontWeight.Medium,
-        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
-        ),
-    )
-    val sizeSp = remember(text, maxW, maxH, font, maxPitch, density) {
-        with(density) {
-            val probe = measurer.measure(text, base.copy(fontSize = 100.sp, lineHeight = 100.sp), maxLines = 1, softWrap = false).size
-            val k = kotlin.math.min(maxW.toPx() / probe.width.coerceAtLeast(1), maxH.toPx() / probe.height.coerceAtLeast(1))
-            // No taller than the dot text would be at its largest (7 dots high).
-            val cap = (maxPitch * 7).toPx() / probe.height.coerceAtLeast(1) * 1.25f
-            (100f * kotlin.math.min(k, cap)).coerceAtLeast(6f)
-        }
-    }
-    Text(text, style = base.copy(fontSize = sizeSp.sp, lineHeight = sizeSp.sp), color = color, maxLines = 1, softWrap = false)
-}
 
 fun is24(vm: LauncherViewModel, context: Context) = when (vm.prefs.timeFormat) {
     TimeFormat.H24 -> true

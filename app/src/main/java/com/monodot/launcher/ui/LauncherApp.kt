@@ -428,6 +428,21 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
     var drawerReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
+    // Touching an app icon on home switches accessibility off straight away, ahead of the tap.
+    // If no app opens, it comes back on shortly after.
+    var pressTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        com.monodot.launcher.system.AccessPause.pressHook = { pressTick++ }
+        onDispose { com.monodot.launcher.system.AccessPause.pressHook = null }
+    }
+    LaunchedEffect(pressTick) {
+        if (pressTick == 0) return@LaunchedEffect
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.pause(context, prefs) }
+        kotlinx.coroutines.delay(1500)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !drawerShown && !BlurState.paused && !LaunchCover.showing) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.resume(context, prefs) }
+        }
+    }
     // Accessibility goes off the moment the drawer opens, so an app opened from it starts with no wait.
     LaunchedEffect(drawerShown) {
         if (drawerShown) {

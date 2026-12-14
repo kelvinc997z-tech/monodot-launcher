@@ -20,6 +20,9 @@ object AccessPause {
     var paused by androidx.compose.runtime.mutableStateOf(false)
         private set
 
+    /** Called the moment a finger lands on an app icon, so accessibility can start switching off before the tap ends. */
+    @Volatile var pressHook: (() -> Unit)? = null
+
     private fun mine(context: Context) = ComponentName(context, LockService::class.java)
 
     private fun items(context: Context): List<String> =

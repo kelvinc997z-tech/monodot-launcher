@@ -48,7 +48,7 @@ fun LaunchCoverLayer() {
     val grow = remember(LaunchCover.key) { Animatable(0f) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(LaunchCover.key) {
-        grow.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+        grow.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
         // If the app never shows (it failed to open), don't leave the screen covered.
         delay(4000)
         LaunchCover.clear()

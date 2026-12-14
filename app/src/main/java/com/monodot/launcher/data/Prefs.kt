@@ -45,7 +45,7 @@ class Prefs(context: Context) {
     var dotShape by enumPref("dot_shape", DotShape.CIRCLE)
     var appFont by enumPref("app_font", com.monodot.launcher.ui.FontChoice.SYSTEM)
     /** "dots", "app" or a FontChoice name; each widget can choose its own. */
-    var widgetFont by stringPref("widget_font", "dots")
+    var widgetFont by stringPref("widget_font", "app")
     var showWallpaper by boolPref("show_wallpaper", true)
     var wallpaperDim by floatPref("wallpaper_dim", 0.35f)
     var hideStatusBarOnHome by boolPref("hide_status_home", false)

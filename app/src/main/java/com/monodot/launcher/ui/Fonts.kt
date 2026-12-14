@@ -72,13 +72,21 @@ object Fonts {
         true
     }.getOrDefault(false)
 
-    /** Widget font setting: "dots", "app" (the launcher's font) or a [FontChoice] name. */
+    /** Widget font setting: "app" (the launcher's font) or a [FontChoice] name. Null means the launcher's font. */
     fun widgetFamily(context: Context, key: String, app: FontFamily): FontFamily? = when (key) {
-        "dots", "" -> null
-        "app" -> app
+        "dots", "", "app" -> app
         else -> runCatching { FontChoice.valueOf(key) }.getOrNull()?.let { family(context, it, WIDGET) }
     }
 
+    /** A short list to pick from, with your own font last. Older choices still work if already set. */
+    private val picks = listOf(FontChoice.SYSTEM, FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.MONO, FontChoice.CUSTOM)
+
+    val appChoices: List<Pair<String, String>> = picks.map { it.name to it.label }
+
     val widgetChoices: List<Pair<String, String>> =
-        listOf("dots" to "Dots", "app" to "Launcher font") + FontChoice.entries.map { it.name to it.label }
+        listOf("app" to "Launcher font") + listOf(FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.MONO, FontChoice.CUSTOM).map { it.name to it.label }
+
+    /** For one widget: follow the others, or one of a few fonts, with your own font sixth. */
+    val oneWidgetChoices: List<Pair<String, String>> =
+        listOf("" to "Same as others", "app" to "Launcher font") + listOf(FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.CUSTOM).map { it.name to it.label }
 }

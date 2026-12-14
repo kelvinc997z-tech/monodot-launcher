@@ -204,6 +204,8 @@ fun AppTile(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     var ownMenu by remember { mutableStateOf(false) }
+    // A finger on an icon is the first sign an app is about to open: get accessibility out of the way now.
+    androidx.compose.runtime.LaunchedEffect(pressed) { if (pressed) com.monodot.launcher.system.AccessPause.pressHook?.invoke() }
     val menuShown = menuOpen ?: ownMenu
     val closeMenu = { if (menuOpen != null) onMenuDismiss() else ownMenu = false }
     val scale = animateFloatAsState(

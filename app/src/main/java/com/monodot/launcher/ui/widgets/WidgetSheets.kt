@@ -95,7 +95,7 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
             if (type != WidgetType.ANDROID) {
                 ChoiceRow("Shape", WidgetShape.entries.map { it to it.label }, live.shape) { set("shape", it.name) }
                 com.monodot.launcher.ui.FontSetting(
-                    "Font", listOf("" to "Same as other widgets") + com.monodot.launcher.ui.Fonts.widgetChoices,
+                    "Font", com.monodot.launcher.ui.Fonts.oneWidgetChoices,
                     live.opt("font", ""), com.monodot.launcher.ui.Fonts.WIDGET,
                 ) { set("font", it) }
             }

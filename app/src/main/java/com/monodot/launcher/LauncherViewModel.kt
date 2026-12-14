@@ -174,15 +174,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             // Cover the wait with the launcher's own opening, then fade the app in over it.
             // The blur switches off once the panel covers the screen, so you don't see it drop.
             com.monodot.launcher.ui.LaunchCover.start(bounds)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ com.monodot.launcher.ui.BlurState.beforeLaunch() }, 200)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ com.monodot.launcher.ui.BlurState.beforeLaunch() }, 130)
             // Wait until Android has really let go of the service, not a fixed guess, then a little more.
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             val start = android.os.SystemClock.uptimeMillis()
             val check = object : Runnable {
                 override fun run() {
                     val waited = android.os.SystemClock.uptimeMillis() - start
-                    if ((com.monodot.launcher.system.LockService.isConnected && waited < 2000) || waited < 220) handler.postDelayed(this, 40)
-                    else handler.postDelayed({ open(app, view, bounds, fade = true) }, 120)
+                    if ((com.monodot.launcher.system.LockService.isConnected && waited < 2000) || waited < 150) handler.postDelayed(this, 30)
+                    else handler.postDelayed({ open(app, view, bounds, fade = true) }, 60)
                 }
             }
             handler.post(check)
