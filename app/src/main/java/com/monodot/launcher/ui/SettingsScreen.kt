@@ -129,7 +129,7 @@ fun SettingsScreen(
                 DotMatrixText(tr("SETTINGS"), dotPitch = 3.2.dp, color = p.fg, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.weight(1f))
             } else {
-                Text(tab.label, color = p.fg, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                FitText(tab.label, color = p.fg, maxSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), minSize = 15f)
             }
         }
         CompositionLocalProvider(LocalSettingCards provides true) {
@@ -137,7 +137,7 @@ fun SettingsScreen(
             when (tab) {
                 null -> settingsMenu(vm, onTabChange)
                 SettingsTab.LOOK -> {
-                        item { ChoiceRow("Theme", ThemeMode.entries.map { it to it.name.lowercase().replaceFirstChar(Char::titlecase) }, prefs.themeMode) { prefs.themeMode = it } }
+                        item { ChoiceRow("Theme", ThemeMode.entries.map { it to themeLabel(it) }, prefs.themeMode) { prefs.themeMode = it } }
             if (android.os.Build.VERSION.SDK_INT >= 31) item {
                 SwitchRow("Material You", prefs.materialYou, "Colours from your wallpaper, for menus, accent and icons") { prefs.materialYou = it }
             }
@@ -477,10 +477,10 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
 private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean> {
     val prefs = vm.prefs
     return when (t) {
-        SettingsTab.LOOK -> "${prefs.themeMode.name.lowercase().replaceFirstChar(Char::titlecase)}, ${if (prefs.materialYou && android.os.Build.VERSION.SDK_INT >= 31) "Material You" else prefs.accent.label}" to false
+        SettingsTab.LOOK -> "${themeLabel(prefs.themeMode)}, ${if (prefs.materialYou && android.os.Build.VERSION.SDK_INT >= 31) "Material You" else tr(prefs.accent.label)}" to false
         SettingsTab.WALLPAPER -> (if (prefs.showWallpaper) "Shown" else "Hidden") to false
         SettingsTab.ICONS -> prefs.iconStyle.label to false
-        SettingsTab.HOME -> "${prefs.homeColumns} columns" to false
+        SettingsTab.HOME -> tr("%d columns").format(prefs.homeColumns) to false
         SettingsTab.DRAWER -> prefs.drawerLayout.label to false
         SettingsTab.GESTURES -> tr("Up: %s").format(tr(prefs.swipeUp.label)) to false
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
@@ -506,10 +506,9 @@ private fun MenuRow(t: SettingsTab, summary: Pair<String, Boolean>, onClick: () 
         }
         Spacer(Modifier.width(14.dp))
         Text(t.label, color = p.fg, fontSize = 17.sp, modifier = Modifier.weight(1f))
-        Text(
-            summary.first, color = if (summary.second) p.accent else p.fg3, fontSize = 14.sp, maxLines = 1,
-            modifier = Modifier.padding(start = 8.dp).widthIn(max = 150.dp),
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        FitText(
+            summary.first, color = if (summary.second) p.accent else p.fg3, maxSize = 14.sp,
+            modifier = Modifier.padding(start = 8.dp).widthIn(max = 130.dp),
         )
         Spacer(Modifier.width(8.dp))
         Text("›", color = p.fg3, fontSize = 22.sp)
@@ -713,4 +712,11 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
             }
         }
     }
+}
+
+/** "Light" means a thin font elsewhere, so the theme's own word is picked here. */
+private fun themeLabel(m: ThemeMode): String = when (m) {
+    ThemeMode.DARK -> tr("Dark")
+    ThemeMode.LIGHT -> if (I18n.lang == "id") "Terang" else "Light"
+    ThemeMode.SYSTEM -> tr("System")
 }

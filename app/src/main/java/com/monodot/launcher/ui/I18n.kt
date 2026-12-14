@@ -35,6 +35,8 @@ object I18n {
     fun t(s: String): String = if (lang == "id") ID[s] ?: s else s
 
     private val ID: Map<String, String> = hashMapOf(
+        "%d columns" to "%d kolom",
+        "Dark" to "Gelap",
         "System follows your phone's language" to "Sistem mengikuti bahasa ponsel kamu",
         "A .ttf or .otf file, used when you pick Your font" to "File .ttf atau .otf, dipakai saat kamu memilih Font kamu",
         "About" to "Tentang",
@@ -352,3 +354,22 @@ fun Text(
     tr(text), modifier, color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing, textDecoration,
     textAlign, lineHeight, overflow, softWrap, maxLines, minLines, onTextLayout, style,
 )
+
+/** One line of text that shrinks a little at a time until it fits, for words that run longer in Indonesian. */
+@Composable
+fun FitText(
+    text: String,
+    color: Color,
+    maxSize: TextUnit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+    textAlign: TextAlign? = null,
+    minSize: Float = 10f,
+) {
+    var size by androidx.compose.runtime.remember(text, maxSize, I18n.lang) { mutableStateOf(maxSize.value) }
+    Text(
+        text, modifier, color = color, fontSize = androidx.compose.ui.unit.TextUnit(size, androidx.compose.ui.unit.TextUnitType.Sp),
+        fontWeight = fontWeight, textAlign = textAlign, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (it.didOverflowWidth && size > minSize) size = (size - 1f).coerceAtLeast(minSize) },
+    )
+}

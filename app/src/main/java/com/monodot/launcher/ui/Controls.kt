@@ -110,7 +110,7 @@ fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null, onChang
 fun <T> ChoiceRow(title: String?, options: List<Pair<T, String>>, selected: T, subtitle: String? = null, onSelect: (T) -> Unit) {
     val p = LocalPalette.current
     val cards = LocalSettingCards.current
-    val compact = options.size <= 4 && options.sumOf { it.second.length } <= 26
+    val compact = options.size <= 4 && options.sumOf { tr(it.second).length } <= 26
     if (!cards) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp)) {
             if (title != null) Text(title, color = p.fg, fontSize = 16.sp)
@@ -154,8 +154,8 @@ fun <T> ChoiceRow(title: String?, options: List<Pair<T, String>>, selected: T, s
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                label, color = if (on) p.bg else p.fg2, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            FitText(
+                                label, color = if (on) p.bg else p.fg2, maxSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp),
                                 fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
                             )
                         }
@@ -172,10 +172,7 @@ fun <T> ChoiceRow(title: String?, options: List<Pair<T, String>>, selected: T, s
                     Text(title ?: "", color = p.fg, fontSize = 16.sp)
                     if (subtitle != null) Text(subtitle, color = p.fg3, fontSize = 13.sp, lineHeight = 17.sp)
                 }
-                Text(
-                    current, color = p.fg3, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 10.dp).widthInMax(150.dp),
-                )
+                FitText(current, color = p.fg3, maxSize = 14.sp, modifier = Modifier.padding(start = 10.dp).widthInMax(150.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("›", color = p.fg3, fontSize = 20.sp)
             }

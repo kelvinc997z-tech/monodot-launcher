@@ -595,17 +595,28 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         // Material You also reads its colours from this picture.
         val wantColours = prefs.materialYou && Build.VERSION.SDK_INT >= 30 &&
             (LockService.canCapture || com.monodot.launcher.system.AccessPause.paused)
+        // What the picture was taken for. Closing the drawer or the notification shade changes nothing on home,
+        // so the picture from before still fits and accessibility isn't switched on again for a new one.
+        val shotKey = listOf(resumed.intValue, prefs.blurStrength, vm.layout.items.size, wantScreen, wantColours)
+        var shotFor by remember { mutableStateOf<List<Any>?>(null) }
         LaunchedEffect(wantScreen, wantColours, atHome, resumed.intValue, prefs.blurStrength, homeCalm) {
             if (!(wantScreen || wantColours) || !atHome || !homeCalm) return@LaunchedEffect
-            kotlinx.coroutines.delay(450)
-            var fresh = false
             // Turned on only as needed: switch it on just for one picture each time you come home, then off again.
             val oneShot = com.monodot.launcher.system.AccessPause.onDemand(context, prefs)
+            if (oneShot && screenBlur != null && shotFor == shotKey) return@LaunchedEffect
+            kotlinx.coroutines.delay(450)
+            var fresh = false
             while (true) {
                 if (oneShot && calmNow()) {
                     val ready = withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.bringBack(context, prefs) }
                     if (!ready) break
                     kotlinx.coroutines.delay(120)
+                    // A finger went down meanwhile: off again at once so the swipe isn't held up.
+                    if (!calmNow()) {
+                        withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.pause(context, prefs) }
+                        kotlinx.coroutines.delay(400)
+                        continue
+                    }
                 }
                 if (calmNow()) {
                     val shot = kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { c ->
@@ -622,6 +633,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                             screenBlur = made
                             if (!fresh) withContext(kotlinx.coroutines.Dispatchers.IO) { ScreenBlurStore.save(context, made) }
                             fresh = true
+                            shotFor = shotKey
                         }
                     } else shot?.recycle()
                 }
