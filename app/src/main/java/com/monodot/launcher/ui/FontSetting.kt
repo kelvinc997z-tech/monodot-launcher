@@ -29,7 +29,7 @@ fun FontSetting(title: String, options: List<Pair<String, String>>, selected: St
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) { Fonts.import(context, uri, slot) }
             if (ok) { has = true; onSelect(FontChoice.CUSTOM.name) }
-            Toast.makeText(context, if (ok) "Font imported" else "That file isn't a font Android can use", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, tr(if (ok) "Font imported" else "That file isn't a font Android can use"), Toast.LENGTH_SHORT).show()
         }
     }
     ChoiceRow(title, options, selected) { key ->

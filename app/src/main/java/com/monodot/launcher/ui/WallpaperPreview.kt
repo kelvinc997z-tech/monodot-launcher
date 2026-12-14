@@ -38,7 +38,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -324,7 +323,7 @@ private fun MockHome(vm: LauncherViewModel, bottomGap: androidx.compose.ui.unit.
     }
     val now = remember { LocalTime.now() }
     val time = now.format(DateTimeFormatter.ofPattern(if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm"))
-    val date = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM")).uppercase() }
+    val date = remember(I18n.lang) { LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM", I18n.locale)).uppercase() }
     val dim = if (p.isDark) Color.Black.copy(alpha = prefs.wallpaperDim) else Color.White.copy(alpha = prefs.wallpaperDim)
     Box(Modifier.fillMaxSize().background(dim)) {
         Column(

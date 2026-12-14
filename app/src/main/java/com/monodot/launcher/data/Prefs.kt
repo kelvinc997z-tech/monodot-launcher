@@ -46,6 +46,8 @@ class Prefs(context: Context) {
     var appFont by enumPref("app_font", com.monodot.launcher.ui.FontChoice.SYSTEM)
     /** "dots", "app" or a FontChoice name; each widget can choose its own. */
     var widgetFont by stringPref("widget_font", "app")
+    /** "system" follows the phone, or "en" or "id". */
+    var language by stringPref("language", "system")
     var showWallpaper by boolPref("show_wallpaper", true)
     var wallpaperDim by floatPref("wallpaper_dim", 0.35f)
     var hideStatusBarOnHome by boolPref("hide_status_home", false)

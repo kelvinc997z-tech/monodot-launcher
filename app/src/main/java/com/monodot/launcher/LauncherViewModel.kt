@@ -201,7 +201,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             val fadeIn = if (fade) ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle() else null
             runCatching { context.startActivity(intent, fadeIn) }
-                .onFailure { android.widget.Toast.makeText(context, "Couldn't open ${app.label}", android.widget.Toast.LENGTH_SHORT).show() }
+                .onFailure { android.widget.Toast.makeText(context, com.monodot.launcher.ui.tr("Couldn't open %s").format(app.label), android.widget.Toast.LENGTH_SHORT).show() }
             return
         }
         val opts = if (fade) {
@@ -214,7 +214,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             ).toBundle()
         } else null
         runCatching { launcherApps?.startMainActivity(app.component, app.user, bounds, opts) }
-            .onFailure { android.widget.Toast.makeText(context, "Couldn't open ${app.label}", android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { android.widget.Toast.makeText(context, com.monodot.launcher.ui.tr("Couldn't open %s").format(app.label), android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     fun openAppInfo(app: AppEntry) {

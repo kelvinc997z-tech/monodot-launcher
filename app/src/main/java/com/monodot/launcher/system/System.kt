@@ -147,10 +147,10 @@ class Torch(context: Context) {
     fun toggle(context: Context) {
         val id = cameraId
         if (cm == null || id == null) {
-            Toast.makeText(context, "No flashlight found", Toast.LENGTH_SHORT).show(); return
+            Toast.makeText(context, com.monodot.launcher.ui.tr("No flashlight found"), Toast.LENGTH_SHORT).show(); return
         }
         runCatching { cm.setTorchMode(id, !on) }.onFailure {
-            Toast.makeText(context, "The flashlight is busy", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, com.monodot.launcher.ui.tr("The flashlight is busy"), Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -173,7 +173,7 @@ object AutoRotate {
 
     fun toggle(context: Context) {
         if (!Settings.System.canWrite(context)) {
-            Toast.makeText(context, "Allow Monodot to modify system settings to use this switch", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, com.monodot.launcher.ui.tr("Allow Monodot to modify system settings to use this switch"), Toast.LENGTH_LONG).show()
             context.startSafely(
                 Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
             )

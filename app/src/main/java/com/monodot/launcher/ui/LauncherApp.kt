@@ -65,7 +65,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
@@ -688,7 +687,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                             // Accessibility is resting: switch it on for the lock, which turns the screen off.
                             val ready = withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.bringBack(context, prefs) }
                             if (ready) LockService.lock(context)
-                            else android.widget.Toast.makeText(context, "Couldn't lock just now, try again", android.widget.Toast.LENGTH_SHORT).show()
+                            else android.widget.Toast.makeText(context, tr("Couldn't lock just now, try again"), android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                     TapAction.SETTINGS -> { settingsTab = null; settingsOpen = true }

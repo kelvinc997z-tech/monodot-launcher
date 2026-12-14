@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import com.monodot.launcher.ui.Text
+import com.monodot.launcher.ui.tr
+import com.monodot.launcher.ui.I18n
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -192,7 +194,7 @@ private fun Label(text: String, size: TextUnit, color: Color = LocalW.current.fg
 /** Small text drawn in dots, about as tall as the [size] text it stands in for, shortened to fit. */
 @Composable
 private fun DotLabel(text: String, size: TextUnit, color: Color, modifier: Modifier) {
-    val clean = remember(text) { com.monodot.launcher.ui.DotFont.sanitize(text) }
+    val clean = remember(text, I18n.lang) { com.monodot.launcher.ui.DotFont.sanitize(tr(text)) }
     if (clean.isEmpty()) return
     val pitch = (size.value * 0.16f).coerceIn(1.4f, 3.2f).dp
     androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
@@ -231,10 +233,10 @@ private fun hourText(c: Calendar, is24: Boolean): Int {
     return if (is24) h else (h % 12).let { if (it == 0) 12 else it }
 }
 
-private fun weekdayShort(c: Calendar) = c.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.ENGLISH)?.uppercase() ?: ""
-private fun monthShort(c: Calendar) = c.getDisplayName(Calendar.MONTH, Calendar.SHORT, Locale.ENGLISH)?.uppercase() ?: ""
-private fun monthLong(c: Calendar) = c.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.getDefault()) ?: ""
-private fun weekdayLong(c: Calendar) = c.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, Locale.getDefault()) ?: ""
+private fun weekdayShort(c: Calendar) = c.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, I18n.locale)?.uppercase() ?: ""
+private fun monthShort(c: Calendar) = c.getDisplayName(Calendar.MONTH, Calendar.SHORT, I18n.locale)?.uppercase() ?: ""
+private fun monthLong(c: Calendar) = c.getDisplayName(Calendar.MONTH, Calendar.LONG, I18n.locale) ?: ""
+private fun weekdayLong(c: Calendar) = c.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, I18n.locale) ?: ""
 
 /** One built-in widget, sized by the caller. */
 @Composable
@@ -480,7 +482,8 @@ private fun MonthWidget(w: Int, mondayFirst: Boolean) {
     val daysIn = today.getActualMaximum(Calendar.DAY_OF_MONTH)
     val startDow = first.get(Calendar.DAY_OF_WEEK) // 1 = Sunday
     val offset = if (mondayFirst) (startDow + 5) % 7 else startDow - 1
-    val heads = if (mondayFirst) listOf("M", "T", "W", "T", "F", "S", "S") else listOf("S", "M", "T", "W", "T", "F", "S")
+    val heads = if (I18n.lang == "id") { if (mondayFirst) listOf("S", "S", "R", "K", "J", "S", "M") else listOf("M", "S", "S", "R", "K", "J", "S") }
+        else if (mondayFirst) listOf("M", "T", "W", "T", "F", "S", "S") else listOf("S", "M", "T", "W", "T", "F", "S")
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
         val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -663,7 +666,7 @@ private fun ProgressWidget(mode: String, w: Int, h: Int) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 DotBar(frac, 10, 10, col.fg, col.off, Modifier.size(maxWidth * 0.66f), edgeColor = col.accent, columnMajor = false)
                 Spacer(Modifier.height(8.dp))
-                Label("$label $pct", 12.sp)
+                Label("${tr(label)} $pct", 12.sp)
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {

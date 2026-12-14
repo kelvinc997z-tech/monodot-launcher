@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -144,7 +143,7 @@ fun AppLabel(
                     s
                 }
             }
-            Text(
+            androidx.compose.material3.Text(
                 text, modifier = Modifier.fillMaxWidth(), color = LocalLabelColor.current ?: p.fg, fontSize = fitted.sp, maxLines = lines,
                 lineHeight = (fitted * 1.15f).sp,
                 overflow = TextOverflow.Ellipsis, textAlign = align, fontFamily = family,

@@ -49,7 +49,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -127,7 +126,7 @@ fun SettingsScreen(
                 Spacer(Modifier.width(14.dp))
             }
             if (tab == null) {
-                DotMatrixText("SETTINGS", dotPitch = 3.2.dp, color = p.fg, modifier = Modifier.weight(1f, fill = false))
+                DotMatrixText(tr("SETTINGS"), dotPitch = 3.2.dp, color = p.fg, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.weight(1f))
             } else {
                 Text(tab.label, color = p.fg, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
@@ -163,6 +162,12 @@ fun SettingsScreen(
                 FontSetting("Font", Fonts.appChoices, prefs.appFont.name, Fonts.APP) {
                     prefs.appFont = FontChoice.valueOf(it)
                 }
+            }
+            item {
+                ChoiceRow(
+                    "Language", listOf("system" to "System", "en" to "English", "id" to "Indonesian"), prefs.language,
+                    "System follows your phone's language",
+                ) { prefs.language = it }
             }
             item { SectionTitle("Wallpaper on home") }
             item { SwitchRow("Show wallpaper", prefs.showWallpaper) { prefs.showWallpaper = it } }
@@ -338,7 +343,7 @@ fun SettingsScreen(
                                         "Copy", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
                                             clipboard.setText(AnnotatedString(StatusIcons.ADB_COMMAND))
-                                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, tr("Copied"), Toast.LENGTH_SHORT).show()
                                         }.padding(horizontal = 12.dp, vertical = 8.dp),
                                     )
                                 }
@@ -393,7 +398,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     PillButton("Copy command", primary = false) {
                         clipboard.setText(AnnotatedString(StatusIcons.ADB_COMMAND))
-                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Copied"), Toast.LENGTH_SHORT).show()
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Some phones (often Samsung and Xiaomi) ignore this. The option below works everywhere.", color = p.fg3, fontSize = 12.sp)
@@ -414,7 +419,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.9.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.9.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -474,11 +479,11 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.ICONS -> prefs.iconStyle.label to false
         SettingsTab.HOME -> "${prefs.homeColumns} columns" to false
         SettingsTab.DRAWER -> prefs.drawerLayout.label to false
-        SettingsTab.GESTURES -> "Up: ${prefs.swipeUp.label}" to false
+        SettingsTab.GESTURES -> tr("Up: %s").format(tr(prefs.swipeUp.label)) to false
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
-        SettingsTab.ABOUT -> "2.9.2" to false
+        SettingsTab.ABOUT -> "2.9.3" to false
     }
 }
 
@@ -547,7 +552,7 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
                 val ok = withContext(Dispatchers.Default) {
                     runCatching { lockStill()?.let { wm.setBitmap(it, null, true, WallpaperManager.FLAG_LOCK) } != null }.getOrDefault(false)
                 }
-                Toast.makeText(context, if (ok) lockNote else "Couldn't set the wallpaper", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, tr(if (ok) lockNote else "Couldn't set the wallpaper"), Toast.LENGTH_LONG).show()
                 return@launch
             }
             withContext(Dispatchers.Default) {
@@ -555,14 +560,14 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
             }
             save()
             if (!prefs.showWallpaper) prefs.showWallpaper = true
-            if (LiveDots.isActive(context)) Toast.makeText(context, "Animated wallpaper updated", Toast.LENGTH_SHORT).show()
-            else if (!LiveDots.openSetter(context)) Toast.makeText(context, "This phone doesn't offer animated wallpapers", Toast.LENGTH_SHORT).show()
+            if (LiveDots.isActive(context)) Toast.makeText(context, tr("Animated wallpaper updated"), Toast.LENGTH_SHORT).show()
+            else if (!LiveDots.openSetter(context)) Toast.makeText(context, tr("This phone doesn't offer animated wallpapers"), Toast.LENGTH_SHORT).show()
         }
     }
     val pickLive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             val path = withContext(Dispatchers.IO) { LiveDots.importPicture(context, uri) }
-            if (path == null) { Toast.makeText(context, "Couldn't open that picture", Toast.LENGTH_SHORT).show(); return@launch }
+            if (path == null) { Toast.makeText(context, tr("Couldn't open that picture"), Toast.LENGTH_SHORT).show(); return@launch }
             photoFor = path
         }
     }
@@ -620,7 +625,7 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
                     prefs.stockWallpaper = "${wp.name}|$accent|$id"
                 }
                 if (ok && !prefs.showWallpaper) prefs.showWallpaper = true
-                Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr(if (ok) "Wallpaper set" else "Couldn't set the wallpaper"), Toast.LENGTH_SHORT).show()
             }
         }, onDismiss = { choosing = null }, onApplyLive = { wp, which ->
             choosing = null
@@ -685,7 +690,7 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
         BlurSource.PICKED -> "Blurring the picture you chose."
         BlurSource.PREVIEW, BlurSource.COLOURS, BlurSource.NONE -> {
             val liveApp = BlurState.liveWallpaperApp(context)
-            val why = if (liveApp != null) "Your wallpaper is a live wallpaper from $liveApp, and Android keeps those private from other apps." else null
+            val why = if (liveApp != null) tr("Your wallpaper is a live wallpaper from %s, and Android keeps those private from other apps.").format(liveApp) else null
             when {
                 BlurState.usingSystemBlur -> listOfNotNull(why, "The blur uses your phone's own system blur, so it follows your wallpaper by itself.").joinToString(" ")
                 liveApp != null -> "$why Your phone's system blur is also switched off, so the blur can only use the wallpaper's colours. Choose the same picture to blur it exactly."

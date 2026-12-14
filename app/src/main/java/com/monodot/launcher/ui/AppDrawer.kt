@@ -39,7 +39,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
@@ -218,7 +217,7 @@ fun AppDrawer(
                 ) {
                     DotSprite(Sprites.GLOBE, p.fg2, Modifier.size(18.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text("Search the web for \"$query\"", color = p.fg2, fontSize = 15.sp)
+                    Text(tr("Search the web for") + " \"$query\"", color = p.fg2, fontSize = 15.sp)
                 }
             }
         }
@@ -334,7 +333,7 @@ fun AppDrawer(
             },
             confirmButton = { TextButton({ vm.rename(app, text); renaming = null }) { Text("Save", color = p.fg) } },
             dismissButton = {
-                TextButton({ vm.rename(app, null); renaming = null }) { Text("Reset to \"${vm.originalLabel(app)}\"", color = p.fg2) }
+                TextButton({ vm.rename(app, null); renaming = null }) { Text(tr("Reset to") + " \"${vm.originalLabel(app)}\"", color = p.fg2) }
             },
         )
     }

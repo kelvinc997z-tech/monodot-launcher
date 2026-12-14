@@ -110,6 +110,9 @@ fun MonodotTheme(prefs: Prefs, content: @Composable () -> Unit) {
     // The configuration changes when the wallpaper colours do, so this picks up a new wallpaper.
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val you = prefs.materialYou && android.os.Build.VERSION.SDK_INT >= 31
+    // Android rebuilds the screen when the phone's language changes, so "System" switches straight away.
+    val lang = I18n.pick(prefs.language, config.locales[0]?.language)
+    if (I18n.lang != lang) I18n.lang = lang
     // Monodot's own reading of the wallpaper comes first, then the colours Android reports for it,
     // and only then the phone's system colours, which some phones don't change with the wallpaper.
     val fallback = remember(you, config) { if (you) YouColors.stored(context) ?: YouColors.fromSystem(context) else null }

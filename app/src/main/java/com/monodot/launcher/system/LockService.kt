@@ -68,10 +68,10 @@ class LockService : AccessibilityService() {
                 return
             }
             if (Build.VERSION.SDK_INT < 28) {
-                Toast.makeText(context, "Double tap to lock needs Android 9 or newer", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, com.monodot.launcher.ui.tr("Double tap to lock needs Android 9 or newer"), Toast.LENGTH_SHORT).show()
                 return
             }
-            Toast.makeText(context, "Turn on Monodot in Accessibility to lock with a double tap", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, com.monodot.launcher.ui.tr("Turn on Monodot in Accessibility to lock with a double tap"), Toast.LENGTH_LONG).show()
             context.startSafely(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
     }
