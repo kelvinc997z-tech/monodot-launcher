@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
@@ -387,8 +388,18 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
 
     val showOnboarding = !isDefault && !prefs.onboardingDone
 
+    // The blur follows the real wallpaper once Android allows it, so ask once, by itself, the first time it's needed.
+    val askWallpaperAccess = rememberWallpaperAccessRequest()
+    var accessPrompt by remember { mutableStateOf(false) }
+
     // ---- status bar ----
     val drawerShown by remember { derivedStateOf { drawer.value > 0.005f } }
+    LaunchedEffect(drawerShown, prefs.menuBlur) {
+        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurAccessAsked && !WallpaperAccess.granted(context)) {
+            kotlinx.coroutines.delay(450)
+            if (!BlurState.exact) { prefs.blurAccessAsked = true; accessPrompt = true }
+        }
+    }
     // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
     var drawerReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
@@ -486,7 +497,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 onHeaderDragStop = { closeOrReopen(it) },
                 gridState = drawerGrid,
                 listState = drawerList,
-                onFixBlur = { settingsTab = SettingsTab.DRAWER; settingsOpen = true },
+                onFixBlur = { askWallpaperAccess() },
                 onLaunched = { scope.launch { kotlinx.coroutines.delay(250); drawer.snapTo(0f) } },
                 modifier = Modifier
                     // While closed it stays built but parked off screen, so it costs nothing and takes no touches.
@@ -496,6 +507,22 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                         translationY = (1f - d) * heightPx * 0.4f
                         alpha = (d * 1.8f).coerceAtMost(1f)
                     },
+            )
+        }
+
+        if (accessPrompt) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { accessPrompt = false },
+                containerColor = p.card,
+                title = { Text("Blur your own wallpaper", color = p.fg) },
+                text = {
+                    Text(
+                        "Android only shows the wallpaper picture to apps you allow. Switch Monodot on in the next screen, and the blur will follow every wallpaper you set.",
+                        color = p.fg2,
+                    )
+                },
+                confirmButton = { PillButton("Allow") { accessPrompt = false; askWallpaperAccess() } },
+                dismissButton = { PillButton("Not now", primary = false) { accessPrompt = false } },
             )
         }
 

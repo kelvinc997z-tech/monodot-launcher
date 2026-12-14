@@ -332,7 +332,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.3.4", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.4", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -529,6 +529,7 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
                 .putString(LiveDots.PREF_BASE, "stock")
                 .putString(LiveDots.PREF_STOCK, wp.name)
                 .putInt(LiveDots.PREF_ACCENT, accent)
+                .putBoolean(LiveDots.PREF_MOTION, true)
                 .apply()
             if (!prefs.showWallpaper) prefs.showWallpaper = true
             if (LiveDots.isActive(context)) Toast.makeText(context, "Animated wallpaper updated", Toast.LENGTH_SHORT).show()
@@ -551,34 +552,23 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
             if (path != null) prefs.blurPicture = "$path|${BlurState.wallpaperId(context)}"
         }
     }
-    val askRead = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val askAccess = rememberWallpaperAccessRequest()
+    val granted = WallpaperAccess.granted(context)
     val note = when (source) {
-        BlurSource.MONODOT -> "Blurring your Monodot wallpaper."
-        BlurSource.PHONE -> "Blurring your wallpaper. If it shows a different picture, choose yours from your gallery."
+        BlurSource.MONODOT -> "Blurring your Monodot wallpaper. It follows whatever wallpaper you set."
+        BlurSource.PHONE -> "Blurring your wallpaper. It follows whatever wallpaper you set."
         BlurSource.PICKED -> "Blurring the picture you chose."
-        BlurSource.PREVIEW -> "Blurring your live wallpaper's preview. For the exact picture, choose it from your gallery."
-        BlurSource.COLOURS, BlurSource.NONE ->
-            "Your phone won't share the wallpaper picture, so for now the blur uses its colours. Choose the same picture from your gallery for the real thing, or tap Allow access and switch Monodot on."
+        BlurSource.PREVIEW, BlurSource.COLOURS, BlurSource.NONE ->
+            if (!granted) "Allow access so the blur can use your wallpaper and follow it from now on. Until then it uses your wallpaper's colours."
+            else "Your phone won't share this wallpaper with apps, so the blur uses its colours. Choose the same picture to blur it exactly."
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
         Text(note, color = p.fg3, fontSize = 13.sp)
-        if (source != BlurSource.MONODOT) {
+        if (source != BlurSource.MONODOT && source != BlurSource.PHONE) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Allow access", primary = false) {
-                    prefs.blurHintDone = true
-                    if (android.os.Build.VERSION.SDK_INT == 33) {
-                        // Android 13 lets the wallpaper be read with the photos permission.
-                        askRead.launch(android.Manifest.permission.READ_MEDIA_IMAGES)
-                    } else if (android.os.Build.VERSION.SDK_INT >= 30) {
-                        context.startSafely(
-                            Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
-                        )
-                    } else {
-                        askRead.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                    }
-                }
-                PillButton(if (source == BlurSource.PICKED) "Change picture" else "Choose picture", primary = false) { prefs.blurHintDone = true; pick.launch("image/*") }
+                if (!granted) PillButton("Allow access") { askAccess() }
+                PillButton(if (source == BlurSource.PICKED) "Change picture" else "Choose picture", primary = false) { pick.launch("image/*") }
             }
         }
     }

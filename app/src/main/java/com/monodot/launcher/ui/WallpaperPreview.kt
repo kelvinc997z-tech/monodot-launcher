@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,29 +130,39 @@ fun WallpaperPreview(
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val wp = all[page]
                 val img = big[wp] ?: WallpaperThumbs.get(wp, accent)
-                if (img != null) {
+                if (animated && page == pager.currentPage) {
+                    // The design itself moves, drawn fresh each frame, with taps sending out a ripple.
+                    val ink = if (wp.light) android.graphics.Color.rgb(20, 20, 20) else android.graphics.Color.rgb(235, 235, 235)
+                    var tick by remember { mutableLongStateOf(0L) }
+                    val start = remember { SystemClock.uptimeMillis() }
+                    LaunchedEffect(Unit) { while (true) withFrameMillis { tick = it } }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val wPx = constraints.maxWidth
+                        val hPx = constraints.maxHeight
+                        val dots = remember(wPx, hPx, ink, accent) { com.monodot.launcher.system.LiveDots(wPx, hPx, ink, accent) }
+                        val grain = remember(wp, wPx, hPx) {
+                            val probe = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+                            val spec = runCatching { wp.paint(android.graphics.Canvas(probe), 8, 8, accent, 0f, withGrain = false) }.getOrNull()
+                            probe.recycle()
+                            spec?.let { runCatching { StockWallpaper.grainLayer(wPx, hPx, it) }.getOrNull() }
+                        }
+                        SideEffect { liveRef[0] = dots }
+                        Canvas(Modifier.fillMaxSize()) {
+                            @Suppress("UNUSED_EXPRESSION") tick
+                            drawIntoCanvas {
+                                val nc = it.nativeCanvas
+                                val now = SystemClock.uptimeMillis()
+                                wp.paint(nc, wPx, hPx, accent, (now - start) / 1000f, withGrain = false)
+                                grain?.let { gl -> nc.drawBitmap(gl, 0f, 0f, null) }
+                                dots.draw(nc, now, null, 0, breathe = false)
+                            }
+                        }
+                    }
+                } else if (img != null) {
                     Image(img, wp.label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
-
-            if (animated) {
-                val wp = all[pager.currentPage]
-                val ink = if (wp.light) android.graphics.Color.rgb(20, 20, 20) else android.graphics.Color.rgb(235, 235, 235)
-                var tick by remember { mutableLongStateOf(0L) }
-                LaunchedEffect(Unit) { while (true) withFrameMillis { tick = it } }
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val wPx = constraints.maxWidth
-                    val hPx = constraints.maxHeight
-                    val dots = remember(wPx, hPx, ink, accent) { com.monodot.launcher.system.LiveDots(wPx, hPx, ink, accent) }
-                    liveRef[0] = dots
-                    Canvas(Modifier.fillMaxSize()) {
-                        @Suppress("UNUSED_EXPRESSION") tick
-                        drawIntoCanvas { dots.draw(it.nativeCanvas, SystemClock.uptimeMillis(), null, 0) }
-                    }
-                }
-            } else {
-                liveRef[0] = null
-            }
+            if (!animated) liveRef[0] = null
 
             AnimatedVisibility(withHome, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
                 MockHome(vm)

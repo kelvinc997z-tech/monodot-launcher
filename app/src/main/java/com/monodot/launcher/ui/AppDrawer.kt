@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -199,7 +200,7 @@ fun AppDrawer(
             Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(p.fg3.copy(alpha = 0.5f)))
         }
         // The blur can't see the wallpaper picture yet: say so once, right where it shows, with the fix one tap away.
-        if (prefs.menuBlur && !prefs.blurHintDone && (BlurState.source == BlurSource.COLOURS || BlurState.source == BlurSource.PREVIEW)) {
+        if (prefs.menuBlur && !prefs.blurHintDone && !BlurState.exact && !WallpaperAccess.granted(LocalContext.current)) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -210,7 +211,7 @@ fun AppDrawer(
                     .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("The blur can't see your wallpaper yet. Tap to fix", color = p.fg2, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("Tap to let the blur follow your wallpaper", color = p.fg2, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Text("Hide", color = p.fg3, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { prefs.blurHintDone = true }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }

@@ -122,8 +122,8 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
         com.monodot.launcher.system.LiveDots.base(context, context.getSharedPreferences("monodot", Context.MODE_PRIVATE), sw / 3, sh / 3).first
     } else null
     val source = live ?: ownWallpaper(context, stock, sw, sh)
-        ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
         ?: phoneWallpaper(context)?.takeIf { looksLikeWallpaper(context, it) }?.also { kind = BlurSource.PHONE }
+        ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
         ?: colourBlend(context, w, h)?.also { kind = BlurSource.COLOURS }
         ?: return null
     val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -279,6 +279,41 @@ private fun pass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizonta
             sr += ((add shr 16) and 0xFF) - ((rem shr 16) and 0xFF)
             sg += ((add shr 8) and 0xFF) - ((rem shr 8) and 0xFF)
             sb += (add and 0xFF) - (rem and 0xFF)
+        }
+    }
+}
+
+/** The one permission Android asks for before an app may see the wallpaper picture. */
+object WallpaperAccess {
+    fun granted(context: Context): Boolean {
+        val sdk = Build.VERSION.SDK_INT
+        fun has(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return when {
+            sdk >= 30 && android.os.Environment.isExternalStorageManager() -> true
+            sdk == 33 -> has(android.Manifest.permission.READ_MEDIA_IMAGES)
+            sdk < 30 -> has(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            else -> false
+        }
+    }
+}
+
+/** Returns a function that asks for wallpaper access in the simplest way this Android version allows. */
+@Composable
+fun rememberWallpaperAccessRequest(): () -> Unit {
+    val context = LocalContext.current
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    return remember(context) {
+        {
+            when {
+                Build.VERSION.SDK_INT == 33 -> ask.launch(android.Manifest.permission.READ_MEDIA_IMAGES)
+                Build.VERSION.SDK_INT >= 30 -> com.monodot.launcher.system.run {
+                    context.startSafely(
+                        android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
+                    ) || context.startSafely(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    Unit
+                }
+                else -> ask.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
         }
     }
 }

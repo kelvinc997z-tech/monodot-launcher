@@ -53,7 +53,7 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
     /** True while a ripple is still spreading, so the caller can draw at full speed only then. */
     fun busy(now: Long): Boolean = ripples.any { (now - start) - it[2] < LIFE }
 
-    fun draw(c: Canvas, now: Long, base: Bitmap?, baseColor: Int) {
+    fun draw(c: Canvas, now: Long, base: Bitmap?, baseColor: Int, breathe: Boolean = true) {
         val t = (now - start).toFloat()
         ripples.removeAll { t - it[2] > LIFE }
         val sec = t / 1000f
@@ -76,7 +76,7 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
             var y = r * pitch + pitch / 2f
             // A slow wave of brightness travelling across the grid.
             val wave = 0.5f + 0.5f * sin(sec * 0.8f + x * 0.006f + y * 0.004f)
-            var a = 0.04f + 0.06f * wave * wave
+            var a = if (breathe) 0.04f + 0.06f * wave * wave else 0f
             var hot = 0f
             for (rp in ripples) {
                 val age = t - rp[2]
@@ -112,6 +112,13 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
         const val PREF_STOCK = "live_stock"        // a StockWallpaper name
         const val PREF_ACCENT = "live_accent"      // ARGB
         const val PREF_PICTURE = "live_picture"    // a file in the app's storage
+        const val PREF_MOTION = "live_motion"      // a Monodot design moves on its own
+
+        /** The design to animate, or null when the live wallpaper shows a photo or motion is off. */
+        fun movingDesign(sp: SharedPreferences): StockWallpaper? {
+            if (sp.getString(PREF_BASE, "stock") == "picture" || !sp.getBoolean(PREF_MOTION, true)) return null
+            return runCatching { StockWallpaper.valueOf(sp.getString(PREF_STOCK, StockWallpaper.FIELD.name)!!) }.getOrDefault(StockWallpaper.FIELD)
+        }
 
         /** Keeps a copy of the photo to animate, replacing the last one. */
         fun importPicture(context: Context, uri: android.net.Uri): String? = runCatching {
@@ -174,6 +181,10 @@ class MonodotLiveWallpaper : WallpaperService() {
         private var dots: LiveDots? = null
         private var base: Bitmap? = null
         private var plain = Color.BLACK
+        private var design: StockWallpaper? = null
+        private var designAccent = 0
+        private var grainLayer: Bitmap? = null
+        private val bornAt = SystemClock.uptimeMillis()
         private var shown = false
         private var width = 0
         private var height = 0
@@ -184,7 +195,7 @@ class MonodotLiveWallpaper : WallpaperService() {
                 drawFrame()
                 if (shown) {
                     val now = SystemClock.uptimeMillis()
-                    handler.postDelayed(this, if (dots?.busy(now) == true) 16L else 40L)
+                    handler.postDelayed(this, if (dots?.busy(now) == true) 16L else if (design != null) 33L else 40L)
                 }
             }
         }
@@ -240,15 +251,30 @@ class MonodotLiveWallpaper : WallpaperService() {
             val gen = ++generation
             // Drawing the picture can take a moment, so it happens off the main thread.
             Thread {
-                val (bmp, ink, plainColor) = LiveDots.base(this@MonodotLiveWallpaper, sp, w, h)
                 val accent = sp.getInt(LiveDots.PREF_ACCENT, Color.rgb(215, 25, 33))
+                val moving = LiveDots.movingDesign(sp)
+                // A moving design is drawn fresh every frame; only its film grain is made once.
+                val (bmp, ink, plainColor) = if (moving != null) {
+                    Triple(null, if (moving.light) Color.rgb(20, 20, 20) else Color.rgb(235, 235, 235), Color.BLACK)
+                } else LiveDots.base(this@MonodotLiveWallpaper, sp, w, h)
+                val grain = moving?.let { wp ->
+                    val probe = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+                    val spec = runCatching { wp.paint(Canvas(probe), 8, 8, accent, 0f, withGrain = false) }.getOrNull()
+                    probe.recycle()
+                    spec?.let { runCatching { StockWallpaper.grainLayer(w, h, it) }.getOrNull() }
+                }
                 handler.post {
-                    if (gen != generation) { bmp?.recycle(); return@post }
+                    if (gen != generation) { bmp?.recycle(); grain?.recycle(); return@post }
                     val old = base
+                    val oldGrain = grainLayer
                     base = bmp
                     plain = plainColor
+                    design = moving
+                    designAccent = accent
+                    grainLayer = grain
                     dots = LiveDots(w, h, ink, accent)
                     old?.recycle()
+                    oldGrain?.recycle()
                     drawFrame()
                 }
             }.start()
@@ -259,7 +285,15 @@ class MonodotLiveWallpaper : WallpaperService() {
             val holder = surfaceHolder
             val c = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: runCatching { holder.lockCanvas() }.getOrNull() ?: return
             try {
-                d.draw(c, SystemClock.uptimeMillis(), base, plain)
+                val now = SystemClock.uptimeMillis()
+                val wp = design
+                if (wp != null) {
+                    wp.paint(c, width, height, designAccent, ((now - bornAt) % 7_200_000L) / 1000f, withGrain = false)
+                    grainLayer?.let { c.drawBitmap(it, 0f, 0f, null) }
+                    d.draw(c, now, null, 0, breathe = false)
+                } else {
+                    d.draw(c, now, base, plain)
+                }
             } finally {
                 runCatching { holder.unlockCanvasAndPost(c) }
             }
