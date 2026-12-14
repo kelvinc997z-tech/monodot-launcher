@@ -1,11 +1,11 @@
 package com.monodot.launcher.ui
 
-import android.graphics.Rect
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,231 +15,256 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.monodot.launcher.AppEntry
-import com.monodot.launcher.IconStyle
 import com.monodot.launcher.LauncherViewModel
+import com.monodot.launcher.data.AppEntry
+import com.monodot.launcher.data.DrawerLayout
+import com.monodot.launcher.ui.widgets.DotSprite
+import com.monodot.launcher.ui.widgets.Sprites
 
+/** Orders apps by how well they match [query]. */
 fun filterApps(apps: List<AppEntry>, query: String): List<AppEntry> {
     val q = LauncherViewModel.normalize(query.trim())
     if (q.isEmpty()) return apps
-    return apps.mapNotNull { app ->
-        val k = app.searchKey
+    return apps.mapNotNull { a ->
+        val label = LauncherViewModel.normalize(a.label)
         val rank = when {
-            k.startsWith(q) -> 0
-            k.split(' ', '-', '.').any { it.startsWith(q) } -> 1
-            k.contains(q) -> 2
-            app.packageName.contains(q) -> 3
+            label.startsWith(q) -> 0
+            label.split(' ', '-', '.').any { it.startsWith(q) } -> 1
+            a.searchKey.contains(q) -> 2
+            a.packageName.lowercase().contains(q) -> 3
             else -> return@mapNotNull null
         }
-        app to rank
-    }.sortedBy { it.second }.map { it.first }
+        rank to a
+    }.sortedBy { it.first }.map { it.second }
 }
 
 @Composable
 fun AppDrawer(
-    apps: List<AppEntry>,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    iconStyle: IconStyle,
-    isPinned: (AppEntry) -> Boolean,
-    onLaunch: (AppEntry, Rect?) -> Unit,
-    onTogglePin: (AppEntry) -> Unit,
-    onAppInfo: (AppEntry, Rect?) -> Unit,
-    onUninstall: (AppEntry) -> Unit,
-    onDrag: (fractionDelta: Float) -> Unit,
-    onSettle: (velocityY: Float) -> Unit,
-    onClose: () -> Unit,
+    vm: LauncherViewModel,
+    open: Boolean,
+    focusKey: Int,
+    nestedScroll: NestedScrollConnection,
+    onHeaderDrag: (Float) -> Unit,
+    onHeaderDragStop: (Float) -> Unit,
+    onLaunched: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val results = remember(apps, query) { filterApps(apps, query) }
-    val gridState = rememberLazyGridState()
-    val close by rememberUpdatedState(onClose)
-    val drag by rememberUpdatedState(onDrag)
-    val settle by rememberUpdatedState(onSettle)
-    val pullToClosePx = with(LocalDensity.current) { 96.dp.toPx() }
-    val dragDistancePx = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.45f).dp.toPx() }
+    val p = LocalPalette.current
+    val prefs = vm.prefs
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    var renaming by remember { mutableStateOf<AppEntry?>(null) }
 
-    // Pulling down past the top of the list closes the drawer.
-    val pullToClose = remember(pullToClosePx) {
-        object : NestedScrollConnection {
-            var pulled = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0f) {
-                    pulled += available.y
-                    if (pulled > pullToClosePx) {
-                        pulled = 0f
-                        close()
-                    }
-                } else if (consumed.y != 0f) {
-                    pulled = 0f
-                }
-                return Offset.Zero
+    LaunchedEffect(open) {
+        if (!open) {
+            query = ""
+            focusManager.clearFocus()
+            keyboard?.hide()
+        } else if (prefs.drawerAutoKeyboard) {
+            runCatching { focus.requestFocus(); keyboard?.show() }
+        }
+    }
+    LaunchedEffect(focusKey) {
+        if (focusKey > 0) runCatching { focus.requestFocus(); keyboard?.show() }
+    }
+
+    val visible = remember(vm.apps, prefs.hiddenApps) { vm.apps.filter { it.key !in prefs.hiddenApps } }
+    val results = remember(visible, query) { filterApps(visible, query) }
+
+    fun launch(app: AppEntry, v: android.view.View?, r: android.graphics.Rect?) {
+        vm.launch(app, v, r)
+        onLaunched()
+    }
+
+    val search: @Composable () -> Unit = {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(p.card)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DotSprite(Sprites.SEARCH, p.fg2, Modifier.size(16.dp))
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text("Search apps", color = p.fg3, fontSize = 16.sp)
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = p.fg, fontSize = 16.sp),
+                    cursorBrush = SolidColor(p.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = {
+                        val first = results.firstOrNull()
+                        if (first != null) launch(first, null, null) else if (query.isNotBlank()) { vm.openWebSearch(query); onLaunched() }
+                    }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
             }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                pulled = 0f
-                return Velocity.Zero
+            if (query.isNotEmpty()) {
+                Text("Clear", color = p.fg2, fontSize = 14.sp, modifier = Modifier.clickable { query = "" }.padding(start = 8.dp))
             }
         }
     }
+
+    val menu: @Composable androidx.compose.foundation.layout.ColumnScope.(AppEntry, () -> Unit) -> Unit = { app, close ->
+        if (vm.layout.contains(app.key)) MenuItem("Remove from home") { close(); vm.layout.removeApp(app.key) }
+        else MenuItem("Add to home") { close(); vm.layout.addApp(app.key) }
+        MenuItem("Rename") { close(); renaming = app }
+        MenuItem("Hide") { close(); vm.setHidden(app, true) }
+        MenuItem("App info") { close(); vm.openAppInfo(app) }
+        if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
+    }
+
+    val headerDrag = rememberDraggableState { onHeaderDrag(it) }
 
     Column(
         modifier
             .fillMaxSize()
-            // Swallow taps that land between items so they don't reach the home screen.
-            .pointerInput(Unit) { detectTapGestures { } }
-            .systemBarsPadding()
-            .imePadding()
-            .padding(horizontal = 14.dp),
+            .background(p.bg.copy(alpha = if (p.isDark) 0.97f else 0.98f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
-        // Header: drag it down to close the drawer along with your finger.
-        Column(
+        // Handle: drag down here to close.
+        Box(
             Modifier
                 .fillMaxWidth()
-                .pointerInput(dragDistancePx) {
-                    val tracker = VelocityTracker()
-                    detectVerticalDragGestures(
-                        onDragStart = { tracker.resetTracking() },
-                        onVerticalDrag = { change, dy ->
-                            change.consume()
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            drag(-dy / dragDistancePx)
-                        },
-                        onDragEnd = { settle(tracker.calculateVelocity().y) },
-                        onDragCancel = { settle(0f) },
-                    )
-                }
-                .padding(horizontal = 10.dp),
+                .height(28.dp)
+                .draggable(headerDrag, Orientation.Vertical, onDragStopped = { onHeaderDragStop(it) }),
+            contentAlignment = Alignment.Center,
         ) {
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DotMatrixText("APPS", dotPitch = 3.4.dp, color = Mono.White)
-                Spacer(Modifier.weight(1f))
-                DotMatrixText(results.size.toString(), dotPitch = 2.6.dp, color = Mono.Text3, animate = true, durationMillis = 300)
-            }
-            Spacer(Modifier.height(16.dp))
-            SearchField(
-                value = query,
-                onValueChange = onQueryChange,
-                onGo = { results.firstOrNull()?.let { onLaunch(it, null) } },
-            )
-            Spacer(Modifier.height(10.dp))
+            Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(p.fg3.copy(alpha = 0.5f)))
         }
+        if (!prefs.drawerSearchBottom) search()
 
-        if (results.isEmpty()) {
-            Text(
-                text = if (apps.isEmpty()) "Loading apps…" else "No apps match \"$query\"",
-                color = Mono.Text3,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 24.dp),
-            )
-        }
-
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 80.dp),
-            state = gridState,
-            contentPadding = PaddingValues(bottom = 24.dp),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .nestedScroll(pullToClose),
-        ) {
-            items(results, key = { it.key }) { app ->
-                AppTile(
-                    app = app,
-                    iconStyle = iconStyle,
-                    onClick = { bounds -> onLaunch(app, bounds) },
-                    modifier = Modifier.animateItem(),
-                ) { bounds, dismiss ->
-                    MenuItem(if (isPinned(app)) "Remove from home" else "Add to home") { dismiss(); onTogglePin(app) }
-                    MenuItem("App info") { dismiss(); onAppInfo(app, bounds) }
-                    if (!app.isSystem) MenuItem("Uninstall") { dismiss(); onUninstall(app) }
+        val web: @Composable () -> Unit = {
+            if (query.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { vm.openWebSearch(query); onLaunched() }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DotSprite(Sprites.GLOBE, p.fg2, Modifier.size(18.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text("Search the web for \"$query\"", color = p.fg2, fontSize = 15.sp)
                 }
             }
         }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (prefs.drawerLayout == DrawerLayout.GRID) {
+                val cols = prefs.drawerColumns.coerceIn(3, 6)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    modifier = Modifier.fillMaxSize().nestedScroll(nestedScroll),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(results, key = { it.key }) { app ->
+                        AppTile(
+                            app = app, iconSize = (56 * prefs.iconScale).dp, style = prefs.iconStyle, shape = prefs.iconShape,
+                            showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
+                            onOpen = { v, r -> launch(app, v, r) },
+                        ) { close -> menu(app, close) }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) { web() }
+                }
+            } else {
+                LazyColumn(
+                    Modifier.fillMaxSize().nestedScroll(nestedScroll),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    items(results, key = { it.key }) { app ->
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .combinedClickableCompat(onClick = { launch(app, view, null) }, onLongClick = { menuOpen = true })
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppIcon(app, prefs.iconStyle, prefs.iconShape, (40 * prefs.iconScale).dp)
+                                Spacer(Modifier.width(16.dp))
+                                AppLabel(app.label, prefs.labelFont, prefs.labelSize + 4f, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Start)
+                            }
+                            MonoMenu(menuOpen, { menuOpen = false }) { menu(app) { menuOpen = false } }
+                        }
+                    }
+                    item { web() }
+                }
+            }
+        }
+        if (prefs.drawerSearchBottom) search()
     }
-}
 
-@Composable
-private fun SearchField(value: String, onValueChange: (String) -> Unit, onGo: () -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Mono.Grey1)
-            .border(1.dp, Mono.Grey3, shape)
-            .padding(start = 18.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = TextStyle(color = Mono.White, fontSize = 16.sp),
-            cursorBrush = SolidColor(Mono.White),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                imeAction = ImeAction.Go,
-            ),
-            keyboardActions = KeyboardActions(onGo = { onGo() }),
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 14.dp),
-            decorationBox = { inner ->
-                Box {
-                    if (value.isEmpty()) Text("Search apps", color = Mono.Text3, fontSize = 16.sp)
-                    inner()
-                }
+    renaming?.let { app ->
+        var text by remember(app.key) { mutableStateOf(app.label) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            containerColor = p.card,
+            title = { Text("Rename", color = p.fg) },
+            text = {
+                OutlinedTextField(
+                    text, { text = it }, singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.fg, unfocusedBorderColor = p.line, focusedTextColor = p.fg,
+                        unfocusedTextColor = p.fg, cursorColor = p.accent,
+                    ),
+                )
+            },
+            confirmButton = { TextButton({ vm.rename(app, text); renaming = null }) { Text("Save", color = p.fg) } },
+            dismissButton = {
+                TextButton({ vm.rename(app, null); renaming = null }) { Text("Reset to \"${vm.originalLabel(app)}\"", color = p.fg2) }
             },
         )
-        if (value.isNotEmpty()) {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable { onValueChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("✕", color = Mono.Text2, fontSize = 14.sp)
-            }
-        } else {
-            Spacer(Modifier.width(36.dp).height(36.dp))
-        }
     }
 }

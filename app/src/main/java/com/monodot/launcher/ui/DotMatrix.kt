@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 private val EMPTY = DotLayout(emptyList())
 
 /**
- * Draws [text] as round dots on a 7-row grid.
+ * Draws [text] as dots (in the current dot shape) on a 7-row grid.
  *
  * When [animate] is true, a change of text sweeps across the grid: dots that switch on grow in
  * and dots that switch off shrink away, column by column, left to right.
@@ -70,6 +70,7 @@ fun DotMatrixText(
 
     val layout = shown
     val cols = layout.columns
+    val shape = LocalDotShape.current
     Canvas(
         modifier
             .size(dotPitch * cols, dotPitch * DotFont.ROWS)
@@ -92,13 +93,9 @@ fun DotMatrixText(
                     if (now) local else 1f - local
                 }
                 val center = Offset(c * pitch + pitch / 2f, r * pitch + pitch / 2f)
-                if (offColor.alpha > 0f) drawCircle(offColor, radius, center)
+                if (offColor.alpha > 0f) drawDot(shape, offColor, center, radius)
                 if (level > 0f) {
-                    drawCircle(
-                        color = color.copy(alpha = color.alpha * level),
-                        radius = radius * (0.5f + 0.5f * level),
-                        center = center,
-                    )
+                    drawDot(shape, color.copy(alpha = color.alpha * level), center, radius * (0.5f + 0.5f * level))
                 }
             }
         }

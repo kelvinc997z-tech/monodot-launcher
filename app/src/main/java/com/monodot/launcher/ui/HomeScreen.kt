@@ -1,259 +1,242 @@
 package com.monodot.launcher.ui
 
-import android.graphics.Rect
-import android.text.format.DateFormat
-import androidx.compose.animation.AnimatedVisibility
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.monodot.launcher.AppEntry
-import com.monodot.launcher.IconStyle
-import com.monodot.launcher.Prefs
-import com.monodot.launcher.rememberBattery
-import com.monodot.launcher.rememberNow
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import androidx.compose.ui.viewinterop.AndroidView
+import com.monodot.launcher.LauncherViewModel
+import com.monodot.launcher.data.HomeItem
+import com.monodot.launcher.data.HomeLayout
+import com.monodot.launcher.data.Placed
+import com.monodot.launcher.data.WidgetType
+import com.monodot.launcher.system.startSafely
+import com.monodot.launcher.ui.widgets.BuiltinWidget
+import com.monodot.launcher.ui.widgets.WidgetFrame
+import com.monodot.launcher.widgets.MonoWidgetView
+import kotlin.math.roundToInt
 
-private const val COLUMNS = 4
-
+/**
+ * The home screen: one grid where apps (1×1) and widgets (any size) sit together,
+ * packed from the top and pushed to the bottom of the screen so they're easy to reach.
+ */
 @Composable
 fun HomeScreen(
-    pinned: List<AppEntry>,
-    loaded: Boolean,
-    prefs: Prefs,
-    isDefaultHome: Boolean,
+    vm: LauncherViewModel,
     introKey: Int,
-    onLaunch: (AppEntry, Rect?) -> Unit,
-    onAppInfo: (AppEntry, Rect?) -> Unit,
-    onUnpin: (AppEntry) -> Unit,
-    onMove: (AppEntry, Int) -> Unit,
-    onDrawerDrag: (fractionDelta: Float) -> Unit,
-    onDrawerSettle: (velocityY: Float) -> Unit,
-    onSwipeDown: () -> Unit,
-    onOpenDrawer: () -> Unit,
+    nestedScroll: NestedScrollConnection,
+    onOpenSearch: () -> Unit,
+    onAddWidget: () -> Unit,
     onOpenSettings: () -> Unit,
-    onSetDefault: () -> Unit,
+    onDoubleTap: () -> Unit,
+    onEditWidget: (HomeItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val drag by rememberUpdatedState(onDrawerDrag)
-    val settle by rememberUpdatedState(onDrawerSettle)
-    val swipeDown by rememberUpdatedState(onSwipeDown)
-    val longPress by rememberUpdatedState(onOpenSettings)
+    val prefs = vm.prefs
+    val context = LocalContext.current
+    val appsByKey = vm.appsByKey
+    val enter = remember { Animatable(1f) }
+    LaunchedEffect(introKey) {
+        if (introKey > 0) {
+            enter.snapTo(0f)
+            enter.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val cols = prefs.homeColumns.coerceIn(3, 6)
+        val hPad = 12.dp
+        val cell = (maxWidth - hPad * 2) / cols
+        val visible = vm.layout.items.filter { !it.isApp || appsByKey.containsKey(it.appKey) }
+        val placed = remember(visible, cols) { HomeLayout.pack(visible, cols) }
+        val rows = placed.maxOfOrNull { it.row + it.h } ?: 0
+        var menuAt by remember { mutableStateOf<Offset?>(null) }
+        val screenH = maxHeight
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { longPress() }) }
-            .pointerInput(Unit) {
-                val tracker = VelocityTracker()
-                var total = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { tracker.resetTracking(); total = 0f },
-                    onVerticalDrag = { change, dy ->
-                        change.consume()
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        total += dy
-                        // Only upward movement drives the drawer; it opens over ~45% of the screen.
-                        if (total < 0f || dy < 0f) drag(-dy / (size.height * 0.45f))
-                    },
-                    onDragEnd = {
-                        val v = tracker.calculateVelocity().y
-                        if (total > 60.dp.toPx()) {
-                            settle(1f)
-                            swipeDown()
-                        } else {
-                            settle(v)
-                        }
-                    },
-                    onDragCancel = { settle(0f) },
-                )
-            }
-            .systemBarsPadding()
-            .padding(horizontal = 24.dp),
-    ) {
-        Spacer(Modifier.height(44.dp))
-        Clock(dim = prefs.dimDots, introKey = introKey)
-        Spacer(Modifier.height(16.dp))
-        DateAndBattery(showBattery = prefs.showBattery, introKey = introKey)
-
-        AnimatedVisibility(
-            visible = !isDefaultHome,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+        Column(
+            Modifier
+                .fillMaxSize()
+                .nestedScroll(nestedScroll)
+                .verticalScroll(rememberScrollState()),
         ) {
-            DefaultHomeBanner(onSetDefault)
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        if (loaded && pinned.isEmpty()) {
-            Text(
-                "Long-press an app in the drawer to add it here.",
-                color = Mono.Text3,
-                fontSize = 13.sp,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-            )
-        }
-        pinned.chunked(COLUMNS).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { app ->
-                    val index = pinned.indexOf(app)
-                    AppTile(
-                        app = app,
-                        iconStyle = prefs.iconStyle,
-                        onClick = { bounds -> onLaunch(app, bounds) },
-                        modifier = Modifier.weight(1f),
-                    ) { bounds, dismiss ->
-                        if (index > 0) MenuItem("Move left") { dismiss(); onMove(app, -1) }
-                        if (index < pinned.lastIndex) MenuItem("Move right") { dismiss(); onMove(app, 1) }
-                        MenuItem("Remove from home") { dismiss(); onUnpin(app) }
-                        MenuItem("App info") { dismiss(); onAppInfo(app, bounds) }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = screenH)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = { onDoubleTap() },
+                            onLongPress = { menuAt = it },
+                        )
+                    }
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                Box(Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * rows)) {
+                    placed.forEach { pl ->
+                        key(pl.item.id) {
+                            PlacedItem(pl, cell, rows, enter.value, vm, onOpenSearch, onEditWidget)
+                        }
                     }
                 }
-                repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                if (placed.isEmpty() && vm.loaded) {
+                    Text(
+                        "Long-press to add widgets",
+                        color = LocalPalette.current.fg3, fontSize = 14.sp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(24.dp),
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        DrawerHint(onOpenDrawer)
-        Spacer(Modifier.height(10.dp))
+
+        // Long-press on empty space.
+        val at = menuAt
+        if (at != null) {
+            Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
+                MonoMenu(true, { menuAt = null }) {
+                    MenuItem("Add widget") { menuAt = null; onAddWidget() }
+                    MenuItem("Wallpaper") {
+                        menuAt = null
+                        context.startSafely(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+                    }
+                    MenuItem("Launcher settings") { menuAt = null; onOpenSettings() }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun Clock(dim: Boolean, introKey: Int) {
-    val context = LocalContext.current
-    val now by rememberNow()
-    val is24 = DateFormat.is24HourFormat(context)
-    val minute = now / 60_000L
-    val text = remember(minute, is24) {
-        SimpleDateFormat(if (is24) "HH:mm" else "h:mm", Locale.US).format(Date(now))
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // "00:00" is 25 dot columns wide; size the dots so it fills the width, up to a limit.
-        val pitch = minOf(maxWidth / 25f, 15.dp)
-        DotMatrixText(
-            text = text,
-            dotPitch = pitch,
-            color = Mono.White,
-            offColor = if (dim) Mono.White.copy(alpha = 0.07f) else Color.Transparent,
-            dotRatio = 0.8f,
-            animate = true,
-            introKey = introKey,
-            durationMillis = 750,
-        )
-    }
-}
-
-@Composable
-private fun DateAndBattery(showBattery: Boolean, introKey: Int) {
-    val now by rememberNow()
-    val minute = now / 60_000L
-    val date = remember(minute) {
-        DotFont.sanitize(SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)))
-    }
-    val battery = if (showBattery) rememberBattery() else null
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        DotMatrixText(date, dotPitch = 3.4.dp, color = Mono.Text2, animate = true, introKey = introKey)
-        Spacer(Modifier.weight(1f))
-        if (battery != null) {
-            val low = battery.percent <= 15 && !battery.charging
-            DotMatrixText(
-                text = (if (battery.charging) "+" else "") + "${battery.percent}%",
-                dotPitch = 3.4.dp,
-                color = if (low) Mono.Alert else Mono.Text2,
-                animate = true,
-                introKey = introKey,
+private fun PlacedItem(
+    pl: Placed,
+    cell: Dp,
+    rows: Int,
+    enter: Float,
+    vm: LauncherViewModel,
+    onOpenSearch: () -> Unit,
+    onEditWidget: (HomeItem) -> Unit,
+) {
+    val density = LocalDensity.current
+    val target = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
+    val offset by animateIntOffsetAsState(target, spring(0.8f, Spring.StiffnessMediumLow), label = "pos")
+    // Rows nearer the bottom appear first when the home screen comes back.
+    val delay = if (rows <= 1) 0f else (rows - 1 - pl.row).toFloat() / rows * 0.35f
+    val local = ((enter - delay) / (1f - delay)).coerceIn(0f, 1f)
+    val gap = 6.dp
+    val item = pl.item
+    Box(
+        Modifier
+            .offset { offset }
+            .size(cell * pl.w, cell * pl.h)
+            .graphicsLayer {
+                alpha = local
+                val s = 0.9f + 0.1f * local
+                scaleX = s; scaleY = s
+                translationY = (1f - local) * 24.dp.toPx()
+            }
+            .padding(gap),
+        contentAlignment = Alignment.Center,
+    ) {
+        val prefs = vm.prefs
+        if (item.isApp) {
+            val app = vm.appsByKey[item.appKey] ?: return@Box
+            val labels = prefs.homeLabels
+            val iconSize = (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp)
+            AppTile(
+                app = app, iconSize = iconSize, style = prefs.iconStyle, shape = prefs.iconShape,
+                showLabel = labels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
+                onOpen = { v, r -> vm.launch(app, v, r) },
+            ) { close ->
+                MenuItem("Remove from home") { close(); vm.removeHomeItem(item.id) }
+                MenuItem("Move earlier") { close(); vm.layout.move(item.id, -1) }
+                MenuItem("Move later") { close(); vm.layout.move(item.id, 1) }
+                MenuItem("App info") { close(); vm.openAppInfo(app) }
+                if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
+            }
+        } else if (item.widget == WidgetType.ANDROID) {
+            AndroidWidget(item, vm, cell * pl.w - gap * 2, cell * pl.h - gap * 2) { onEditWidget(item) }
+        } else {
+            BuiltinWidget(
+                item, pl.w, pl.h, vm,
+                onLongPress = { onEditWidget(item) },
+                onOpenOptions = { onEditWidget(item) },
+                onOpenSearch = onOpenSearch,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
+/** An Android app widget placed on the home screen. */
 @Composable
-private fun DefaultHomeBanner(onSetDefault: () -> Unit) {
-    Row(
-        Modifier
-            .padding(top = 24.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Mono.Grey2)
-            .clickable(onClick = onSetDefault)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text("Make Monodot your home screen", color = Mono.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Text("SET", color = Mono.Black, fontSize = 12.sp, letterSpacing = 1.sp,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(Mono.White).padding(horizontal = 14.dp, vertical = 6.dp))
+private fun AndroidWidget(item: HomeItem, vm: LauncherViewModel, width: Dp, height: Dp, onLongPress: () -> Unit) {
+    val info = remember(item.appWidgetId) { runCatching { vm.widgetManager.getAppWidgetInfo(item.appWidgetId) }.getOrNull() }
+    if (info == null) {
+        WidgetFrame(item, item.w, item.h, true, onClick = null, onLongPress = onLongPress, modifier = Modifier.fillMaxSize()) {
+            Text("Widget unavailable", color = LocalPalette.current.fg3, fontSize = 12.sp)
+        }
+        return
     }
+    AndroidView(
+        factory = { ctx ->
+            (vm.widgetHost.createView(ctx, item.appWidgetId, info) as View).apply {
+                (this as? MonoWidgetView)?.setPadding(0, 0, 0, 0)
+            }
+        },
+        update = { v ->
+            (v as? MonoWidgetView)?.onLongPress = onLongPress
+            @Suppress("DEPRECATION")
+            runCatching {
+                (v as? MonoWidgetView)?.updateAppWidgetSize(
+                    Bundle(), width.value.toInt(), height.value.toInt(), width.value.toInt(), height.value.toInt()
+                )
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
-/** A small dot chevron that breathes gently; tap or swipe up to open the drawer. */
-@Composable
-private fun DrawerHint(onClick: () -> Unit) {
-    val pulse = rememberInfiniteTransition(label = "hint")
-    val t by pulse.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "hintT",
-    )
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        DotMatrixText(
-            "^",
-            dotPitch = 3.dp,
-            color = Mono.White,
-            modifier = Modifier.graphicsLayer {
-                alpha = 0.3f + 0.5f * t
-                translationY = -4.dp.toPx() * t
-            },
-        )
-    }
-}

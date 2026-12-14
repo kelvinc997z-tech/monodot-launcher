@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Monodot</string>
+    <string name="lock_service_label">Monodot double tap to lock</string>
+    <string name="lock_service_description">Lets you double tap the Monodot home screen to turn the screen off. Monodot uses this only to lock the screen and does not read anything on your screen.</string>
 </resources>

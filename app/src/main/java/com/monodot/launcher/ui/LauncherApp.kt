@@ -1,211 +1,414 @@
 package com.monodot.launcher.ui
 
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.monodot.launcher.HomeRole
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monodot.launcher.LauncherViewModel
-import com.monodot.launcher.Prefs
-import com.monodot.launcher.StatusBar
+import com.monodot.launcher.MainActivity
+import com.monodot.launcher.data.HomeItem
+import com.monodot.launcher.data.SwipeAction
+import com.monodot.launcher.data.TapAction
+import com.monodot.launcher.data.WidgetType
+import com.monodot.launcher.system.HomeRole
+import com.monodot.launcher.system.LockService
+import com.monodot.launcher.system.StatusBar
+import com.monodot.launcher.system.StatusIcons
+import com.monodot.launcher.system.startSafely
+import com.monodot.launcher.ui.widgets.WidgetOptionsDialog
+import com.monodot.launcher.ui.widgets.WidgetPicker
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+
+fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+private data class PendingWidget(val id: Int, val info: AppWidgetProviderInfo)
 
 @Composable
-fun LauncherApp(homePresses: Flow<Unit>, vm: LauncherViewModel = viewModel()) {
-    val apps by vm.apps.collectAsStateWithLifecycle()
-    val loaded by vm.loaded.collectAsStateWithLifecycle()
+fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
+    val p = LocalPalette.current
     val prefs = vm.prefs
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val view = LocalView.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    var drawerOpen by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var showSettings by remember { mutableStateOf(false) }
-    var isDefaultHome by remember { mutableStateOf(true) }
+    val drawer = remember { Animatable(0f) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<HomeItem?>(null) }
     var introKey by remember { mutableIntStateOf(0) }
+    var searchFocusKey by remember { mutableIntStateOf(0) }
+    var isDefault by remember { mutableStateOf(HomeRole.isDefault(context)) }
+    var heightPx by remember { mutableStateOf(2000f) }
 
-    // 0 = home, 1 = drawer fully open. Drives both screens, and follows the finger while dragging.
-    val drawer = remember { Animatable(if (drawerOpen) 1f else 0f) }
-    // Plays when the home screen comes back into view (after leaving an app, unlocking, etc.).
-    val homeEnter = remember { Animatable(1f) }
-    val drawerVisible by remember { derivedStateOf { drawer.value > 0.001f } }
-
-    fun openDrawer() {
-        drawerOpen = true
-        scope.launch { drawer.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 380f)) }
+    // ---- drawer motion ----
+    fun openDrawer(focus: Boolean = false) {
+        if (focus) searchFocusKey++
+        scope.launch { drawer.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f)) }
     }
-
-    fun closeDrawer(animated: Boolean = true) {
-        drawerOpen = false
-        query = ""
-        focus.clearFocus()
-        keyboard?.hide()
-        scope.launch {
-            if (animated) drawer.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) else drawer.snapTo(0f)
-        }
+    fun closeDrawer() {
+        scope.launch { drawer.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) }
     }
-
-    fun dragDrawer(delta: Float) {
+    fun dragDrawer(deltaFraction: Float) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            drawer.snapTo((drawer.value + delta).coerceIn(0f, 1f))
+            drawer.snapTo((drawer.value + deltaFraction).coerceIn(0f, 1f))
         }
     }
-
     fun settleDrawer(velocityY: Float) {
-        val open = when {
-            velocityY < -900f -> true
-            velocityY > 900f -> false
-            else -> drawer.value > 0.4f
+        when {
+            velocityY < -900f -> openDrawer()
+            velocityY > 900f -> closeDrawer()
+            drawer.value > 0.4f -> openDrawer()
+            else -> closeDrawer()
         }
-        if (open) openDrawer() else closeDrawer()
     }
 
-    var roleRequestedAt by remember { mutableLongStateOf(0L) }
-    val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        isDefaultHome = HomeRole.isDefault(context)
-        val answeredInstantly = SystemClock.elapsedRealtime() - roleRequestedAt < 600L
-        if (!isDefaultHome && result.resultCode != Activity.RESULT_OK && answeredInstantly) {
-            // Android declined without showing its dialog (it does this after repeated "no"s),
-            // so open the default-apps settings page instead.
-            runCatching { context.startActivity(HomeRole.settingsIntent()) }
+    fun runSwipe(action: SwipeAction) {
+        when (action) {
+            SwipeAction.DRAWER -> openDrawer()
+            SwipeAction.SEARCH -> openDrawer(focus = true)
+            SwipeAction.NOTIFICATIONS -> StatusBar.expandNotifications(context)
+            SwipeAction.QUICK_SETTINGS -> StatusBar.expandQuickSettings(context)
+            SwipeAction.NONE -> Unit
         }
     }
-    fun requestDefaultHome() {
-        roleRequestedAt = SystemClock.elapsedRealtime()
-        runCatching { roleRequest.launch(HomeRole.requestIntent(context)) }
-            .onFailure { runCatching { context.startActivity(HomeRole.settingsIntent()) } }
+
+    val swipeThreshold = with(density) { 56.dp.toPx() }
+    val homeScroll = remember {
+        object : NestedScrollConnection {
+            var draggingDrawer = false
+            var down = 0f
+            var up = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val dy = available.y
+                val upOpensDrawer = prefs.swipeUp == SwipeAction.DRAWER || prefs.swipeUp == SwipeAction.SEARCH
+                if (dy < 0f && upOpensDrawer) {
+                    draggingDrawer = true
+                    dragDrawer(-dy / heightPx)
+                    return available
+                }
+                if (dy > 0f && draggingDrawer) {
+                    dragDrawer(-dy / heightPx)
+                    return available
+                }
+                if (dy > 0f) down += dy else if (dy < 0f) up -= dy
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val wasDragging = draggingDrawer
+                draggingDrawer = false
+                val d = down; val u = up
+                down = 0f; up = 0f
+                if (wasDragging) {
+                    if (prefs.swipeUp == SwipeAction.SEARCH && (available.y < -900f || drawer.value > 0.4f)) searchFocusKey++
+                    settleDrawer(available.y)
+                    return available
+                }
+                if (d > swipeThreshold || available.y > 1500f) runSwipe(prefs.swipeDown)
+                else if (u > swipeThreshold || available.y < -1500f) runSwipe(prefs.swipeUp)
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val drawerScroll = remember {
+        object : NestedScrollConnection {
+            var dragging = false
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (dragging && source == NestedScrollSource.UserInput && available.y < 0f && drawer.value < 1f) {
+                    dragDrawer(-available.y / heightPx)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    dragging = true
+                    dragDrawer(-available.y / heightPx)
+                    return available
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragging) {
+                    dragging = false
+                    settleDrawer(available.y)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    // ---- default home app ----
+    var roleAskedAt by remember { mutableLongStateOf(0L) }
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        isDefault = HomeRole.isDefault(context)
+        // Some phones close the dialog straight away; fall back to the settings page.
+        if (!isDefault && SystemClock.uptimeMillis() - roleAskedAt < 600) context.startSafely(HomeRole.settingsIntent())
+    }
+    fun requestDefault() {
+        roleAskedAt = SystemClock.uptimeMillis()
+        runCatching { roleLauncher.launch(HomeRole.requestIntent(context)) }
+            .onFailure { context.startSafely(HomeRole.settingsIntent()) }
+    }
+
+    // ---- Android widgets ----
+    var pending by remember { mutableStateOf<PendingWidget?>(null) }
+    fun finishAddWidget(id: Int, info: AppWidgetProviderInfo) {
+        val cellDp = context.resources.configuration.screenWidthDp.toFloat() / prefs.homeColumns
+        val dens = context.resources.displayMetrics.density
+        var w = ceil(info.minWidth / dens / cellDp).toInt()
+        var h = ceil(info.minHeight / dens / cellDp).toInt()
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (info.targetCellWidth > 0) w = info.targetCellWidth
+            if (info.targetCellHeight > 0) h = info.targetCellHeight
+        }
+        vm.layout.addWidget(WidgetType.ANDROID, w.coerceIn(1, prefs.homeColumns), h.coerceIn(1, 4), appWidgetId = id)
+    }
+    fun configureOrAdd(id: Int, info: AppWidgetProviderInfo) {
+        val act = activity as? MainActivity
+        if (info.configure != null && act != null) {
+            act.onWidgetConfigured = { code ->
+                if (code == Activity.RESULT_OK) finishAddWidget(id, info) else runCatching { vm.widgetHost.deleteAppWidgetId(id) }
+            }
+            runCatching {
+                vm.widgetHost.startAppWidgetConfigureActivityForResult(act, id, 0, MainActivity.REQUEST_CONFIGURE, null)
+            }.onFailure {
+                act.onWidgetConfigured = null
+                finishAddWidget(id, info)
+            }
+        } else {
+            finishAddWidget(id, info)
+        }
+    }
+    val bindLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val pw = pending
+        pending = null
+        if (pw != null) {
+            if (res.resultCode == Activity.RESULT_OK) configureOrAdd(pw.id, pw.info)
+            else runCatching { vm.widgetHost.deleteAppWidgetId(pw.id) }
+        }
+    }
+    fun addAndroidWidget(info: AppWidgetProviderInfo) {
+        val id = vm.widgetHost.allocateAppWidgetId()
+        val bound = runCatching { vm.widgetManager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null) }.getOrDefault(false)
+        if (bound) configureOrAdd(id, info)
+        else {
+            pending = PendingWidget(id, info)
+            val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+            runCatching { bindLauncher.launch(intent) }.onFailure {
+                pending = null
+                runCatching { vm.widgetHost.deleteAppWidgetId(id) }
+            }
+        }
+    }
+
+    // ---- lifecycle ----
+    val iconsToHide = run {
+        val types = vm.layout.items.mapNotNull { it.widget }.toSet()
+        buildSet {
+            if (WidgetType.DIGITAL_CLOCK in types || WidgetType.ANALOG_CLOCK in types) add("clock")
+            if (WidgetType.BATTERY in types) add("battery")
+        }
+    }
+    fun applyStatusIcons() {
+        if (prefs.hideMatchingStatusIcons && iconsToHide.isNotEmpty()) StatusIcons.hide(context, prefs, iconsToHide)
+        else StatusIcons.restore(context, prefs)
+    }
+    LaunchedEffect(iconsToHide, prefs.hideMatchingStatusIcons) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) applyStatusIcons()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        isDefault = HomeRole.isDefault(context)
+        applyStatusIcons()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { StatusIcons.restore(context, prefs) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        runCatching { vm.widgetHost.startListening() }
+        introKey++
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        runCatching { vm.widgetHost.stopListening() }
+        scope.launch { drawer.snapTo(0f) }
+        editing = null
+        pickerOpen = false
     }
 
     LaunchedEffect(homePresses) {
         homePresses.collect {
-            showSettings = false
-            if (drawerOpen || drawer.value > 0f) closeDrawer()
-        }
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        introKey++
-        scope.launch {
-            homeEnter.snapTo(0f)
-            homeEnter.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 240f))
-        }
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { isDefaultHome = HomeRole.isDefault(context) }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        closeDrawer(animated = false)
-        showSettings = false
-    }
-    // A launcher never closes on Back; Back only closes the drawer.
-    BackHandler(enabled = true) { if (drawerOpen || drawer.value > 0f) closeDrawer() }
-
-    val byKey = remember(apps) { apps.associateBy { it.key } }
-    val pinned = prefs.pinned.mapNotNull { byKey[it] }
-
-    fun togglePin(key: String) {
-        if (prefs.isPinned(key)) {
-            prefs.unpin(key)
-        } else if (!prefs.pin(key)) {
-            Toast.makeText(context, "Home screen is full (${Prefs.MAX_PINNED} apps)", Toast.LENGTH_SHORT).show()
+            editing = null
+            pickerOpen = false
+            settingsOpen = false
+            if (drawer.value > 0f) closeDrawer()
         }
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(if (prefs.showWallpaper) Mono.Black.copy(alpha = 0.35f) else Mono.Black)
-    ) {
+    BackHandler(enabled = true) {
+        when {
+            editing != null -> editing = null
+            pickerOpen -> pickerOpen = false
+            settingsOpen -> settingsOpen = false
+            drawer.value > 0f -> closeDrawer()
+        }
+    }
+
+    val showOnboarding = !isDefault && !prefs.onboardingDone
+
+    // ---- status bar ----
+    val hideBar = prefs.hideStatusBarOnHome && drawer.value == 0f && !settingsOpen && !pickerOpen && !showOnboarding
+    LaunchedEffect(hideBar, p.isDark) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val c = WindowCompat.getInsetsController(window, view)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hideBar) c.hide(WindowInsetsCompat.Type.statusBars()) else c.show(WindowInsetsCompat.Type.statusBars())
+        c.isAppearanceLightStatusBars = !p.isDark
+        c.isAppearanceLightNavigationBars = !p.isDark
+    }
+
+    // ---- screen ----
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val scrim = when {
+            !prefs.showWallpaper -> p.bg
+            p.isDark -> Color.Black.copy(alpha = prefs.wallpaperDim)
+            else -> Color.White.copy(alpha = prefs.wallpaperDim)
+        }
+        Box(Modifier.fillMaxSize().background(scrim))
+
+        val d = drawer.value
         HomeScreen(
-            pinned = pinned,
-            loaded = loaded,
-            prefs = prefs,
-            isDefaultHome = isDefaultHome,
+            vm = vm,
             introKey = introKey,
-            onLaunch = { app, bounds -> vm.launch(app, view, bounds) },
-            onAppInfo = { app, bounds -> vm.openAppInfo(app, view, bounds) },
-            onUnpin = { prefs.unpin(it.key) },
-            onMove = { app, delta -> prefs.move(app.key, delta) },
-            onDrawerDrag = { dragDrawer(it) },
-            onDrawerSettle = { settleDrawer(it) },
-            onSwipeDown = { StatusBar.expandNotifications(context) },
-            onOpenDrawer = { openDrawer() },
-            onOpenSettings = { showSettings = true },
-            onSetDefault = { requestDefaultHome() },
+            nestedScroll = homeScroll,
+            onOpenSearch = { openDrawer(focus = true) },
+            onAddWidget = { pickerOpen = true },
+            onOpenSettings = { settingsOpen = true },
+            onDoubleTap = {
+                when (prefs.doubleTap) {
+                    TapAction.LOCK -> LockService.lock(context)
+                    TapAction.SETTINGS -> settingsOpen = true
+                    TapAction.DRAWER -> openDrawer()
+                    TapAction.NONE -> Unit
+                }
+            },
+            onEditWidget = { editing = it },
             modifier = Modifier.graphicsLayer {
-                val p = drawer.value
-                val e = homeEnter.value
-                // Recede while the drawer rises; zoom gently back in when returning home.
-                val s = (1f - 0.07f * p) * (0.93f + 0.07f * e)
-                scaleX = s
-                scaleY = s
-                alpha = (1f - 0.9f * p) * (0.25f + 0.75f * e)
-                translationY = -48.dp.toPx() * p
+                alpha = 1f - d * 0.85f
+                val s = 1f - 0.07f * d
+                scaleX = s; scaleY = s
             },
         )
 
-        if (drawerVisible || drawerOpen) {
+        if (d > 0f) {
             AppDrawer(
-                apps = apps,
-                query = query,
-                onQueryChange = { query = it },
-                iconStyle = prefs.iconStyle,
-                isPinned = { prefs.isPinned(it.key) },
-                onLaunch = { app, bounds -> vm.launch(app, view, bounds) },
-                onTogglePin = { togglePin(it.key) },
-                onAppInfo = { app, bounds -> vm.openAppInfo(app, view, bounds) },
-                onUninstall = { vm.uninstall(it) },
-                onDrag = { dragDrawer(it) },
-                onSettle = { settleDrawer(it) },
-                onClose = { closeDrawer() },
-                modifier = Modifier
-                    .graphicsLayer {
-                        val p = drawer.value
-                        alpha = (p * 1.6f).coerceIn(0f, 1f)
-                        translationY = (1f - p) * size.height * 0.3f
-                    }
-                    .background(Mono.Black.copy(alpha = 0.94f)),
+                vm = vm,
+                open = true,
+                focusKey = searchFocusKey,
+                nestedScroll = drawerScroll,
+                onHeaderDrag = { dragDrawer(-it / heightPx) },
+                onHeaderDragStop = { settleDrawer(it) },
+                onLaunched = { scope.launch { kotlinx.coroutines.delay(350); drawer.snapTo(0f) } },
+                modifier = Modifier.graphicsLayer {
+                    translationY = (1f - d) * heightPx * 0.6f
+                    alpha = (d * 1.6f).coerceAtMost(1f)
+                },
             )
         }
 
-        if (showSettings) {
-            SettingsSheet(
-                prefs = prefs,
-                isDefaultHome = isDefaultHome,
-                onSetDefault = { showSettings = false; requestDefaultHome() },
-                onDismiss = { showSettings = false },
+        AnimatedVisibility(settingsOpen, enter = slideInVertically { it / 6 } + fadeIn(), exit = slideOutVertically { it / 6 } + fadeOut()) {
+            SettingsScreen(
+                vm = vm,
+                onClose = { settingsOpen = false },
+                onAddWidget = { pickerOpen = true },
+                onRequestDefault = { requestDefault() },
             )
         }
+
+        AnimatedVisibility(pickerOpen, enter = slideInVertically { it / 4 } + fadeIn(), exit = slideOutVertically { it / 4 } + fadeOut()) {
+            WidgetPicker(
+                vm = vm,
+                onPickBuiltin = { type ->
+                    val (w, h) = type.sizes.first()
+                    vm.layout.addWidget(type, w, h)
+                    pickerOpen = false
+                    settingsOpen = false
+                    if (type == WidgetType.WEATHER && prefs.weatherCity.isBlank()) editing = vm.layout.items.lastOrNull()
+                },
+                onPickAndroid = { info ->
+                    pickerOpen = false
+                    settingsOpen = false
+                    addAndroidWidget(info)
+                },
+                onClose = { pickerOpen = false },
+            )
+        }
+
+        if (showOnboarding && vm.loaded) {
+            Onboarding(onSetDefault = { requestDefault() }, onLater = { prefs.onboardingDone = true })
+        }
+
+        editing?.let { item -> WidgetOptionsDialog(item, vm) { editing = null } }
     }
 }

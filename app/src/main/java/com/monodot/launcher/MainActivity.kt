@@ -7,24 +7,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.monodot.launcher.ui.LauncherApp
 import com.monodot.launcher.ui.MonodotTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MainActivity : ComponentActivity() {
 
-    /** Fires when the home button is pressed while Monodot is already in front. */
+    /** Fires when the home button or home gesture is used while Monodot is already in front. */
     private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Called with the result of an Android widget's own setup screen. */
+    var onWidgetConfigured: ((Int) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         setContent {
-            MonodotTheme {
-                LauncherApp(homePresses = homePresses)
+            val vm: LauncherViewModel = viewModel()
+            MonodotTheme(vm.prefs) {
+                LauncherApp(vm, homePresses)
             }
         }
     }
@@ -34,5 +39,20 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             homePresses.tryEmit(Unit)
         }
+    }
+
+    @Deprecated("Widget setup screens report back through this.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_CONFIGURE) {
+            onWidgetConfigured?.invoke(resultCode)
+            onWidgetConfigured = null
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    companion object {
+        const val REQUEST_CONFIGURE = 7301
     }
 }

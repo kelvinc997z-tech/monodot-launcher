@@ -2,26 +2,39 @@ package com.monodot.launcher
 
 import android.app.ActivityOptions
 import android.app.Application
-import android.content.ActivityNotFoundException
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.view.View
-import android.widget.Toast
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.monodot.launcher.data.AppEntry
+import com.monodot.launcher.data.DefaultApps
+import com.monodot.launcher.data.HomeLayout
+import com.monodot.launcher.data.Prefs
+import com.monodot.launcher.icons.IconConfig
+import com.monodot.launcher.icons.IconEngine
+import com.monodot.launcher.icons.IconPack
+import com.monodot.launcher.icons.IconSource
+import com.monodot.launcher.system.WeatherRepo
+import com.monodot.launcher.system.startSafely
+import com.monodot.launcher.widgets.MonoWidgetHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Collator
@@ -29,126 +42,202 @@ import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
+    private val context get() = getApplication<Application>()
+    val prefs = Prefs(app)
+    val layout = HomeLayout(prefs)
+    val weather = WeatherRepo(prefs)
+    val widgetHost = MonoWidgetHost(app)
+    val widgetManager: AppWidgetManager = AppWidgetManager.getInstance(app)
 
     private val launcherApps = app.getSystemService(LauncherApps::class.java)
-    private val iconRenderer = IconRenderer(app)
-    private val iconCache = ConcurrentHashMap<String, Pair<ImageBitmap?, ImageBitmap>>()
-    val prefs = Prefs(app)
+    private val engine = IconEngine(
+        app.resources.displayMetrics.densityDpi,
+        (app.resources.displayMetrics.density * 72).toInt().coerceIn(144, 256),
+    )
+    private val sources = ConcurrentHashMap<String, IconSource>()
 
-    private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
-    val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
+    private class Raw(val key: String, val label: String, val info: LauncherActivityInfo, val isSystem: Boolean)
+    private var raw: List<Raw> = emptyList()
 
-    private val _loaded = MutableStateFlow(false)
-    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    /** Every launchable app, hidden ones included, sorted by name. */
+    var apps by mutableStateOf<List<AppEntry>>(emptyList())
+        private set
+    var appsByKey by mutableStateOf<Map<String, AppEntry>>(emptyMap())
+        private set
+    var loaded by mutableStateOf(false)
+        private set
 
     private var loadJob: Job? = null
 
-    /** Keeps the app list current when apps are installed, updated, removed or moved. */
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = reload(listOf(packageName))
-        override fun onPackageAdded(packageName: String, user: UserHandle) = reload(listOf(packageName))
-        override fun onPackageChanged(packageName: String, user: UserHandle) = reload(listOf(packageName))
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            reload(packageNames.toList())
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            reload(packageNames.toList())
-        override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) =
-            reload(packageNames.toList())
-        override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) =
-            reload(packageNames.toList())
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = reload(packageName)
+        override fun onPackageAdded(packageName: String, user: UserHandle) = reload(packageName)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = reload(packageName)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload(*packageNames)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload(*packageNames)
     }
 
     init {
-        launcherApps.registerCallback(callback, Handler(Looper.getMainLooper()))
+        launcherApps?.registerCallback(callback)
         reload()
+        viewModelScope.launch {
+            snapshotFlow { Triple(iconConfig(), prefs.customLabels, prefs.iconPack to prefs.iconPackAdapt) }
+                .distinctUntilChanged()
+                .drop(1)
+                .collectLatest { rerender() }
+        }
     }
 
-    /** Reloads the list. Icons are re-rendered only for [changedPackages]. */
-    fun reload(changedPackages: Collection<String> = emptyList()) {
-        changedPackages.forEach { pkg -> iconCache.keys.removeAll { it.startsWith("$pkg/") } }
+    fun iconConfig() = IconConfig(
+        style = prefs.iconStyle,
+        density = prefs.iconDensity,
+        shaded = prefs.iconShadedDots,
+        unlit = prefs.iconUnlitDots,
+        dotShape = prefs.dotShape,
+        adaptUnsupported = prefs.adaptUnsupported,
+    )
+
+    private fun reload(vararg changed: String) {
+        changed.forEach { pkg -> sources.keys.filter { it.startsWith("$pkg/") }.forEach { sources.remove(it) } }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val list = withContext(Dispatchers.Default) { loadApps() }
-            _apps.value = list
-            _loaded.value = true
-            if (!prefs.hasPinnedSetting) {
-                prefs.setDefaultPins(DefaultApps.resolve(getApplication(), list))
+            raw = withContext(Dispatchers.IO) { queryApps() }
+            rerender()
+            if (!layout.isInitialised && apps.isNotEmpty()) {
+                layout.setDefault(DefaultApps.resolve(context, apps))
             }
+            loaded = true
         }
     }
 
-    private fun loadApps(): List<AppEntry> {
-        val me = Process.myUserHandle()
-        val selfPackage = getApplication<Application>().packageName
+    private fun queryApps(): List<Raw> {
+        val la = launcherApps ?: return emptyList()
+        val profiles = runCatching { la.profiles }.getOrNull() ?: listOf(Process.myUserHandle())
         val collator = Collator.getInstance()
-        return launcherApps.getActivityList(null, me)
-            .filter { it.componentName.packageName != selfPackage }
-            .map { info ->
-                val component = info.componentName
-                val key = component.flattenToString()
-                val icons = iconCache.getOrPut(key) { iconRenderer.render(info) }
-                val label = info.label?.toString()?.takeIf { it.isNotBlank() } ?: component.packageName
-                AppEntry(
-                    key = key,
-                    label = label,
-                    searchKey = normalize(label),
-                    component = component,
-                    user = info.user,
-                    mono = icons.first,
-                    grey = icons.second,
-                    isSystem = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                )
+        val me = context.packageName
+        return profiles.flatMap { user ->
+            runCatching { la.getActivityList(null, user) }.getOrDefault(emptyList()).mapNotNull { info ->
+                if (info.componentName.packageName == me) return@mapNotNull null
+                val sys = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                val suffix = if (user == Process.myUserHandle()) "" else "#${user.hashCode()}"
+                Raw(info.componentName.flattenToString() + suffix, info.label?.toString() ?: info.componentName.packageName, info, sys)
             }
-            .sortedWith { a, b -> collator.compare(a.label, b.label) }
+        }.sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 
-    /**
-     * Opens an app. [source] is the icon's position inside [view]; Android grows the app's
-     * window out of that spot, which is the launcher's open animation.
-     */
-    fun launch(app: AppEntry, view: View?, source: Rect?) {
-        val context = getApplication<Application>()
-        val options = if (view != null && source != null && !source.isEmpty) {
-            ActivityOptions.makeScaleUpAnimation(view, source.left, source.top, source.width(), source.height()).toBundle()
-        } else {
-            null
+    private var packFor: Pair<String, Boolean>? = null
+    private var pack: IconPack? = null
+
+    private suspend fun rerender() {
+        val cfg = iconConfig()
+        val labels = prefs.customLabels
+        val packKey = prefs.iconPack to prefs.iconPackAdapt
+        val list = withContext(Dispatchers.Default) {
+            if (packKey != packFor) {
+                sources.clear()
+                pack = if (packKey.first.isBlank()) null else IconPack.load(context, packKey.first)
+                packFor = packKey
+            }
+            val dpi = context.resources.displayMetrics.densityDpi
+            raw.map { r ->
+                val src = sources.getOrPut(r.key) {
+                    runCatching {
+                        val packIcon = pack?.drawableFor(r.info.componentName, dpi)
+                        if (packIcon != null) engine.analyzePack(packIcon, packKey.second) else engine.analyze(r.info)
+                    }.getOrElse { fallbackSource() }
+                }
+                val (bmp, tint) = engine.render(src, cfg)
+                val label = labels[r.key] ?: r.label
+                AppEntry(
+                    key = r.key, label = label, searchKey = normalize(label) + " " + normalize(r.label),
+                    component = r.info.componentName, user = r.info.user, isSystem = r.isSystem,
+                    source = src, icon = bmp, tintable = tint, keepsOriginal = engine.keepsOriginal(src, cfg),
+                )
+            }.sortedWith { a, b -> Collator.getInstance().compare(a.label, b.label) }
         }
-        val screenBounds = toScreen(view, source)
-        try {
-            launcherApps.startMainActivity(app.component, app.user, screenBounds, options)
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(context, "${app.label} can't be opened", Toast.LENGTH_SHORT).show()
-            reload(listOf(app.packageName))
-        } catch (e: SecurityException) {
-            Toast.makeText(context, "${app.label} can't be opened", Toast.LENGTH_SHORT).show()
-        }
+        apps = list
+        appsByKey = list.associateBy { it.key }
     }
 
-    fun openAppInfo(app: AppEntry, view: View?, source: Rect?) {
-        runCatching { launcherApps.startAppDetailsActivity(app.component, app.user, toScreen(view, source), null) }
+    private fun fallbackSource(): IconSource {
+        val bmp = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+        return IconSource(ByteArray(IconEngine.MASK * IconEngine.MASK), bmp, android.graphics.Color.WHITE)
     }
 
-    /** [source] is relative to [view]; LauncherApps wants screen coordinates. */
-    private fun toScreen(view: View?, source: Rect?): Rect? {
-        if (view == null || source == null) return null
-        val loc = IntArray(2)
-        view.getLocationOnScreen(loc)
-        return Rect(source).apply { offset(loc[0], loc[1]) }
+    /** Opens [app], growing out of its icon at [bounds] (screen coordinates). */
+    fun launch(app: AppEntry, view: View?, bounds: Rect?) {
+        val opts = if (view != null && bounds != null) {
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            ActivityOptions.makeScaleUpAnimation(
+                view, bounds.left - loc[0], bounds.top - loc[1], bounds.width(), bounds.height()
+            ).toBundle()
+        } else null
+        runCatching { launcherApps?.startMainActivity(app.component, app.user, bounds, opts) }
+            .onFailure { android.widget.Toast.makeText(context, "Couldn't open ${app.label}", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    fun openAppInfo(app: AppEntry) {
+        runCatching { launcherApps?.startAppDetailsActivity(app.component, app.user, null, null) }
     }
 
     fun uninstall(app: AppEntry) {
-        val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { getApplication<Application>().startActivity(intent) }
+        context.startSafely(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
     }
 
+    fun setHidden(app: AppEntry, hidden: Boolean) {
+        prefs.hiddenApps = if (hidden) prefs.hiddenApps + app.key else prefs.hiddenApps - app.key
+    }
+
+    fun rename(app: AppEntry, newLabel: String?) {
+        val m = prefs.customLabels.toMutableMap()
+        if (newLabel.isNullOrBlank()) m.remove(app.key) else m[app.key] = newLabel.trim()
+        prefs.customLabels = m
+    }
+
+    fun originalLabel(app: AppEntry): String = raw.firstOrNull { it.key == app.key }?.label ?: app.label
+
+    fun removeHomeItem(id: Long) {
+        val item = layout.items.firstOrNull { it.id == id }
+        if (item != null && item.appWidgetId != -1) runCatching { widgetHost.deleteAppWidgetId(item.appWidgetId) }
+        layout.remove(id)
+    }
+
+    fun resetHome() {
+        layout.items.filter { it.appWidgetId != -1 }.forEach { runCatching { widgetHost.deleteAppWidgetId(it.appWidgetId) } }
+        layout.setDefault(DefaultApps.resolve(context, apps))
+    }
+
+    fun openWebSearch(query: String) {
+        val web = Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query)
+        if (!context.startSafely(web)) {
+            context.startSafely(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+        }
+    }
+
+    /** Opens Google search: the Google app's search box if installed, otherwise google.com. */
+    fun openGoogleSearch(query: String = "") {
+        val gsa = "com.google.android.googlequicksearchbox"
+        val tries = listOf(
+            Intent("android.search.action.GLOBAL_SEARCH").setPackage(gsa).putExtra(android.app.SearchManager.QUERY, query),
+            Intent(Intent.ACTION_WEB_SEARCH).setPackage(gsa).putExtra(android.app.SearchManager.QUERY, query),
+            Intent(Intent.ACTION_VIEW, Uri.parse(
+                if (query.isBlank()) "https://www.google.com/" else "https://www.google.com/search?q=" + Uri.encode(query)
+            )),
+        )
+        for (i in tries) if (context.startSafely(i)) return
+    }
+
+    fun providerLabel(component: ComponentName?): String =
+        component?.let { c -> apps.firstOrNull { it.packageName == c.packageName }?.label } ?: ""
+
     override fun onCleared() {
-        launcherApps.unregisterCallback(callback)
+        launcherApps?.unregisterCallback(callback)
+        super.onCleared()
     }
 
     companion object {
-        private val marks = Regex("\\p{Mn}+")
         fun normalize(s: String): String =
-            Normalizer.normalize(s, Normalizer.Form.NFD).replace(marks, "").lowercase()
+            Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
     }
 }
