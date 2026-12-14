@@ -453,7 +453,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         // Where Monodot can't read the wallpaper, it blurs a picture of its own home screen instead, taken while
         // the home screen sits still, so the drawer opens onto a blur that's already made.
         val wantScreen = blurOn && prefs.showWallpaper && !BlurState.exact && Build.VERSION.SDK_INT >= 30 && LockService.canCapture
-        var screenBlur by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        // The last blur is kept on the phone, so the drawer is blurred straight away after Monodot restarts.
+        var screenBlur by remember { mutableStateOf(ScreenBlurStore.load(context)) }
         val atHome by remember { derivedStateOf { drawer.value < 0.001f } }
         val resumed = remember { mutableIntStateOf(0) }
         val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -473,12 +474,13 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         fun calmNow(): Boolean {
             val now = android.os.SystemClock.uptimeMillis()
             return drawer.value < 0.001f && view.hasWindowFocus() && !BlurState.touching &&
-                now - BlurState.touchedAt > 700 && now - BlurState.focusAt > 700 &&
+                now - BlurState.touchedAt > 450 && now - BlurState.focusAt > 450 &&
                 life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         }
         LaunchedEffect(wantScreen, atHome, resumed.intValue, prefs.blurStrength, homeCalm) {
             if (!wantScreen || !atHome || !homeCalm) return@LaunchedEffect
-            kotlinx.coroutines.delay(700)
+            kotlinx.coroutines.delay(450)
+            var fresh = false
             while (true) {
                 if (calmNow()) {
                     val shot = kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { c ->
@@ -487,12 +489,18 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     // Keep it only if the home screen stayed calm while it was taken.
                     if (shot != null && calmNow()) {
                         val strength = prefs.blurStrength
-                        screenBlur = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val made = withContext(kotlinx.coroutines.Dispatchers.Default) {
                             runCatching { blurScreenPicture(shot, strength) }.getOrNull().also { shot.recycle() }
-                        } ?: screenBlur
+                        }
+                        if (made != null) {
+                            screenBlur = made
+                            if (!fresh) withContext(kotlinx.coroutines.Dispatchers.IO) { ScreenBlurStore.save(context, made) }
+                            fresh = true
+                        }
                     } else shot?.recycle()
                 }
-                kotlinx.coroutines.delay(3000)
+                // Until there's a fresh picture, try again soon; after that, refresh now and then.
+                kotlinx.coroutines.delay(if (fresh) 3000 else 400)
             }
         }
         val haveScreen = wantScreen && screenBlur != null

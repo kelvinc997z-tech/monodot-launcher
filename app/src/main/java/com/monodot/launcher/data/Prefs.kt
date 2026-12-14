@@ -88,6 +88,7 @@ class Prefs(context: Context) {
     var drawerAutoKeyboard by boolPref("drawer_keyboard", false)
     var hiddenApps by stringSetPref("hidden_apps")
     var customLabels by mapPref("custom_labels")
+    var labelSizes by mapPref("label_sizes")
 
     // Gestures
     var swipeUp by enumPref("swipe_up", SwipeAction.DRAWER)
@@ -103,6 +104,12 @@ class Prefs(context: Context) {
     var onboardingDone by boolPref("onboarding_done", false)
 
     fun labelFor(key: String, fallback: String): String = customLabels[key] ?: fallback
+
+    /** The drawer text size for one app: its own if you set one, otherwise the drawer's. */
+    fun drawerSizeFor(key: String): Float = labelSizes[key]?.toFloatOrNull() ?: drawerLabelSize
+    fun setDrawerSize(key: String, size: Float?) {
+        labelSizes = if (size == null) labelSizes - key else labelSizes + (key to "%.1f".format(java.util.Locale.US, size))
+    }
 
     // ---- tiny delegate helpers, each backed by a Compose state so the UI follows changes ----
 

@@ -16,19 +16,22 @@ import android.widget.Toast
  * it reads no screen content. Android requires an accessibility service for this.
  */
 class LockService : AccessibilityService() {
-    override fun onServiceConnected() { instance = this }
-    override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onServiceConnected() { instance = this; on.value = true }
+    override fun onUnbind(intent: Intent?): Boolean { instance = null; on.value = false; return super.onUnbind(intent) }
+    override fun onDestroy() { instance = null; on.value = false; super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
     companion object {
         @Volatile private var instance: LockService? = null
+        // Watched by the screen, so the blur starts the moment Android connects the service,
+        // which can be a little after Monodot opens.
+        private val on = androidx.compose.runtime.mutableStateOf(false)
 
-        val isEnabled: Boolean get() = instance != null
+        val isEnabled: Boolean get() = on.value && instance != null
 
         /** True when a picture of the home screen can be taken for the drawer blur. */
-        val canCapture: Boolean get() = instance != null && Build.VERSION.SDK_INT >= 30
+        val canCapture: Boolean get() = on.value && instance != null && Build.VERSION.SDK_INT >= 30
 
         /** Takes a picture of the screen, for the drawer blur only. Calls back on the main thread, with null on any failure. */
         fun capture(onDone: (Bitmap?) -> Unit) {

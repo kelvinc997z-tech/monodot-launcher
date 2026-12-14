@@ -109,6 +109,7 @@ fun AppDrawer(
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
     var renaming by remember { mutableStateOf<AppEntry?>(null) }
+    var sizing by remember { mutableStateOf<AppEntry?>(null) }
 
     LaunchedEffect(open) {
         if (!open) {
@@ -174,6 +175,7 @@ fun AppDrawer(
         if (vm.layout.contains(app.key)) MenuItem("Remove from home") { close(); vm.layout.removeApp(app.key) }
         else MenuItem("Add to home") { close(); vm.layout.addApp(app.key) }
         MenuItem("Rename") { close(); renaming = app }
+        MenuItem("Text size") { close(); sizing = app }
         MenuItem("Hide") { close(); vm.setHidden(app, true) }
         MenuItem("App info") { close(); vm.openAppInfo(app) }
         if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
@@ -229,7 +231,7 @@ fun AppDrawer(
                     items(results, key = { it.key }, contentType = { "app" }) { app ->
                         AppTile(
                             app = app, iconSize = (56 * prefs.iconScale).dp, style = prefs.iconStyle, shape = prefs.iconShape,
-                            showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.drawerLabelSize,
+                            showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.drawerSizeFor(app.key),
                             labelLines = 2,
                             onOpen = { v, r -> launch(app, v, r) },
                         ) { close -> menu(app, close) }
@@ -255,7 +257,7 @@ fun AppDrawer(
                             ) {
                                 AppIcon(app, prefs.iconStyle, prefs.iconShape, (40 * prefs.iconScale).dp)
                                 Spacer(Modifier.width(16.dp))
-                                AppLabel(app.label, prefs.labelFont, prefs.drawerLabelSize + 4f, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Start)
+                                AppLabel(app.label, prefs.labelFont, prefs.drawerSizeFor(app.key) + 4f, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Start)
                             }
                             MonoMenu(menuOpen, { menuOpen = false }) { menu(app) { menuOpen = false } }
                         }
@@ -266,6 +268,35 @@ fun AppDrawer(
           }
         }
         if (prefs.drawerSearch && prefs.drawerSearchBottom) search()
+    }
+
+    sizing?.let { app ->
+        var size by remember(app.key) { mutableStateOf(prefs.drawerSizeFor(app.key)) }
+        AlertDialog(
+            onDismissRequest = { sizing = null },
+            containerColor = p.card,
+            title = { Text("Text size", color = p.fg) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // The name as it will look in the drawer, at the size you pick.
+                    Box(Modifier.width(96.dp).height(64.dp), contentAlignment = Alignment.Center) {
+                        AppLabel(app.label, prefs.labelFont, size, Modifier.fillMaxWidth(), lines = 2)
+                    }
+                    androidx.compose.material3.Slider(
+                        value = size, onValueChange = { size = it }, valueRange = 8f..20f, steps = 23,
+                        colors = androidx.compose.material3.SliderDefaults.colors(
+                            thumbColor = p.fg, activeTrackColor = p.fg, inactiveTrackColor = p.line,
+                            activeTickColor = androidx.compose.ui.graphics.Color.Transparent, inactiveTickColor = androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                    )
+                    Text("${"%.1f".format(size).removeSuffix(".0")}", color = p.fg2, fontSize = 14.sp)
+                }
+            },
+            confirmButton = { TextButton({ prefs.setDrawerSize(app.key, size); sizing = null }) { Text("Save", color = p.fg) } },
+            dismissButton = {
+                TextButton({ prefs.setDrawerSize(app.key, null); sizing = null }) { Text("Use drawer size", color = p.fg2) }
+            },
+        )
     }
 
     renaming?.let { app ->

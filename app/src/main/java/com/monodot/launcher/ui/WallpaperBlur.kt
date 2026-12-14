@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -357,5 +358,23 @@ fun CoversHome(active: Boolean) {
     if (active) DisposableEffect(Unit) {
         BlurState.overlays++
         onDispose { BlurState.overlays-- }
+    }
+}
+
+/** Keeps the last drawer blur on the phone (a tiny picture), so it's there straight away next time. */
+object ScreenBlurStore {
+    private fun file(context: android.content.Context) = java.io.File(context.filesDir, "drawer-blur.png")
+
+    fun load(context: android.content.Context): ImageBitmap? = runCatching {
+        val f = file(context)
+        if (!f.exists()) null else android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap()
+    }.getOrNull()
+
+    fun save(context: android.content.Context, img: ImageBitmap) {
+        runCatching {
+            val tmp = java.io.File(context.filesDir, "drawer-blur.tmp")
+            tmp.outputStream().use { img.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            tmp.renameTo(file(context))
+        }
     }
 }
