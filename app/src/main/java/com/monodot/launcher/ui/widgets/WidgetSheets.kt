@@ -105,6 +105,7 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                 WidgetType.WEATHER -> {
                     Spacer(Modifier.height(8.dp))
                     WeatherPlacePicker(vm)
+                    SwitchRow("Show city name", live.opt("city", "1") == "1") { set("city", if (it) "1" else "0") }
                     SwitchRow("Fahrenheit", vm.prefs.weatherFahrenheit) { vm.prefs.weatherFahrenheit = it }
                     Text("Weather comes from Open-Meteo for the place you pick.", color = p.fg3, fontSize = 12.sp)
                 }

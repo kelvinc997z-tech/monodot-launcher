@@ -247,7 +247,7 @@ fun BuiltinWidget(
             WidgetFrame(item, w, h, cards, {
                 if (state is WeatherState.Ready) scope.launch { vm.weather.refresh(force = true) } else onOpenOptions()
             }, onLongPress, modifier) {
-                WeatherWidget(state, w, h, vm.prefs.weatherFahrenheit, vm.weather.displayCity)
+                WeatherWidget(state, w, h, vm.prefs.weatherFahrenheit, if (item.opt("city", "1") == "1") vm.weather.displayCity else "")
             }
         }
         WidgetType.BATTERY -> WidgetFrame(item, w, h, cards, { context.startSafely(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }, onLongPress, modifier) {
@@ -510,13 +510,17 @@ private fun WeatherWidget(state: WeatherState, w: Int, h: Int, fahrenheit: Boole
                         Spacer(Modifier.width(10.dp))
                         Column {
                             FitDots(temp(wx.tempC, fahrenheit), maxWidth * 0.45f, maxHeight * 0.4f, col.fg, 5.dp)
-                            Spacer(Modifier.height(4.dp))
-                            Label(city, 11.sp)
+                            if (city.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Label(city, 11.sp)
+                            }
                         }
                     }
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Label(city, 12.sp, col.fg2)
-                        Spacer(Modifier.height(maxHeight * 0.04f))
+                        if (city.isNotBlank()) {
+                            Label(city, 12.sp, col.fg2)
+                            Spacer(Modifier.height(maxHeight * 0.04f))
+                        }
                         DotSprite(sprite, col.fg, Modifier.size(maxWidth * 0.34f))
                         Spacer(Modifier.height(maxHeight * 0.05f))
                         FitDots(temp(wx.tempC, fahrenheit), maxWidth * 0.6f, maxHeight * 0.2f, col.fg, 7.dp)

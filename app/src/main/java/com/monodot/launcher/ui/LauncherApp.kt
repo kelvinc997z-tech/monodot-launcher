@@ -349,8 +349,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             if (WidgetType.BATTERY in types) add("battery")
         }
     }
+    // Icons hide only while the home screen itself shows: never over the drawer, settings or a picker.
+    var homeShowing by remember { mutableStateOf(true) }
     fun applyStatusIcons() {
-        if (prefs.hideMatchingStatusIcons && iconsToHide.isNotEmpty()) StatusIcons.hide(context, prefs, iconsToHide)
+        if (prefs.hideMatchingStatusIcons && iconsToHide.isNotEmpty() && homeShowing) StatusIcons.hide(context, prefs, iconsToHide)
         else StatusIcons.restore(context, prefs)
     }
     LaunchedEffect(iconsToHide, prefs.hideMatchingStatusIcons) {
@@ -423,6 +425,14 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
     var drawerReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
+    LaunchedEffect(drawerShown, settingsOpen, pickerOpen) {
+        val home = !drawerShown && !settingsOpen && !pickerOpen
+        if (home == homeShowing) return@LaunchedEffect
+        homeShowing = home
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { applyStatusIcons() }
+        }
+    }
     val hideBar = prefs.hideStatusBarOnHome && !drawerShown && !settingsOpen && !pickerOpen && !showOnboarding
     // Your pick for the status bar's colour on home and in the drawer; Monodot's own settings keep the theme's.
     val darkIcons = when {
