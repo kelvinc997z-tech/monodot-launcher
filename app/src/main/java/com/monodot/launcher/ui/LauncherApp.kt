@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -413,7 +414,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         val blurOn = prefs.menuBlur
         val blurPx = with(density) { (8 + 34 * prefs.blurStrength).dp.toPx() }
         // A blurred copy of the wallpaper fades in over the real one as the drawer opens.
-        val blurredWall = rememberBlurredWallpaper(prefs, prefs.blurStrength, enabled = blurOn && prefs.showWallpaper && drawerReady)
+        val blurredWall = rememberBlurredWallpaper(
+            prefs, prefs.blurStrength, enabled = blurOn && prefs.showWallpaper && drawerReady,
+            tintA = p.bg.toArgb(), tintB = (if (p.isDark) p.card else p.cardHigh).toArgb(),
+        )
         if (blurOn && prefs.showWallpaper && blurredWall != null) {
             Image(
                 blurredWall, null,
@@ -482,6 +486,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 onHeaderDragStop = { closeOrReopen(it) },
                 gridState = drawerGrid,
                 listState = drawerList,
+                onFixBlur = { settingsTab = SettingsTab.DRAWER; settingsOpen = true },
                 onLaunched = { scope.launch { kotlinx.coroutines.delay(250); drawer.snapTo(0f) } },
                 modifier = Modifier
                     // While closed it stays built but parked off screen, so it costs nothing and takes no touches.

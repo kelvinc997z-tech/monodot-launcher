@@ -98,6 +98,7 @@ fun AppDrawer(
     gridState: LazyGridState,
     listState: LazyListState,
     modifier: Modifier = Modifier,
+    onFixBlur: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val prefs = vm.prefs
@@ -196,6 +197,22 @@ fun AppDrawer(
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(p.fg3.copy(alpha = 0.5f)))
+        }
+        // The blur can't see the wallpaper picture yet: say so once, right where it shows, with the fix one tap away.
+        if (prefs.menuBlur && !prefs.blurHintDone && (BlurState.source == BlurSource.COLOURS || BlurState.source == BlurSource.PREVIEW)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(p.card)
+                    .clickable { onFixBlur() }
+                    .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("The blur can't see your wallpaper yet. Tap to fix", color = p.fg2, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("Hide", color = p.fg3, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { prefs.blurHintDone = true }.padding(horizontal = 10.dp, vertical = 6.dp))
+            }
         }
         if (prefs.drawerSearch && !prefs.drawerSearchBottom) search()
 

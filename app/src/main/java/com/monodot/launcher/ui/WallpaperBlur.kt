@@ -17,7 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,6 +29,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monodot.launcher.data.Prefs
 import com.monodot.launcher.system.StockWallpaper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
@@ -41,10 +43,16 @@ import kotlin.math.roundToInt
  * apps read it, and otherwise a soft blend of the wallpaper's own colours.
  */
 /** Where the blur's picture comes from, so settings can say so and offer a fix. */
-enum class BlurSource { NONE, MONODOT, PHONE, PICKED, COLOURS }
+enum class BlurSource { NONE, MONODOT, PHONE, PICKED, PREVIEW, COLOURS }
 
 object BlurState {
     var source by mutableStateOf(BlurSource.NONE)
+
+    /** True while the phone's own window blur does the work, because our copy can't show the real picture. */
+    var phoneBlur by mutableStateOf(false)
+
+    /** Whether our copy shows the real wallpaper, so it beats the phone's own blur. */
+    val exact: Boolean get() = source == BlurSource.MONODOT || source == BlurSource.PHONE || source == BlurSource.PICKED
 
     /** The phone's wallpaper id right now, or -1. */
     fun wallpaperId(context: Context): Int = currentId(context)
@@ -59,7 +67,7 @@ object BlurState {
 }
 
 @Composable
-fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean): ImageBitmap? {
+fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean, tintA: Int, tintB: Int): ImageBitmap? {
     val context = LocalContext.current
     var changes by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -82,11 +90,21 @@ fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean): I
     val stock = prefs.stockWallpaper
     val picked = prefs.blurPicture
     val key = (strength * 10).roundToInt()
-    val state = produceState<ImageBitmap?>(null, enabled, changes, stock, picked, key) {
-        if (!enabled) { value = null; return@produceState }
-        val made = withContext(Dispatchers.Default) { runCatching { build(context, stock, picked, strength) }.getOrNull() }
-        BlurState.source = made?.second ?: BlurSource.NONE
-        value = made?.first
+    val state = remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(enabled, changes, stock, picked, key, tintA, tintB) {
+        if (!enabled) { state.value = null; return@LaunchedEffect }
+        // Let a burst of wallpaper changes settle first.
+        delay(120)
+        // Finish the picture even if another change comes in meanwhile, so the blur never gets stuck empty,
+        // and keep showing the last picture until the new one is ready.
+        withContext(Dispatchers.Default + NonCancellable) {
+            val made = runCatching { build(context, stock, picked, strength) }.getOrNull()
+                ?: runCatching { wash(tintA, tintB, 108, 240, strength) to BlurSource.COLOURS }.getOrNull()
+            if (made != null) {
+                BlurState.source = made.second
+                state.value = made.first
+            }
+        }
     }
     return state.value
 }
@@ -106,6 +124,7 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
     val source = live ?: ownWallpaper(context, stock, sw, sh)
         ?: phoneWallpaper(context)?.also { kind = BlurSource.PHONE }
         ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
+        ?: livePreview(context)?.also { kind = BlurSource.PREVIEW }
         ?: colourBlend(context, w, h)?.also { kind = BlurSource.COLOURS }
         ?: return null
     val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -162,6 +181,30 @@ private fun phoneWallpaper(context: Context): Bitmap? = runCatching {
     d.draw(Canvas(bmp))
     bmp
 }.getOrNull()
+
+/** The preview picture of another app's live wallpaper, which any app may read. */
+private fun livePreview(context: Context): Bitmap? = runCatching {
+    val info = WallpaperManager.getInstance(context).wallpaperInfo ?: return null
+    if (info.packageName == context.packageName) return null
+    val d = info.loadThumbnail(context.packageManager) ?: return null
+    val iw = d.intrinsicWidth.takeIf { it > 0 } ?: 240
+    val ih = d.intrinsicHeight.takeIf { it > 0 } ?: 400
+    val bmp = Bitmap.createBitmap(iw, ih, Bitmap.Config.ARGB_8888)
+    d.setBounds(0, 0, iw, ih)
+    d.draw(Canvas(bmp))
+    bmp
+}.getOrNull()
+
+/** Last resort: a frosted wash in the launcher's own colours, so the drawer still frosts over the wallpaper. */
+private fun wash(a: Int, b: Int, w: Int, h: Int, strength: Float): ImageBitmap {
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val alpha = 0xFF shl 24
+    paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), (a and 0xFFFFFF) or alpha, (b and 0xFFFFFF) or alpha, Shader.TileMode.CLAMP)
+    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+    return bmp.asImageBitmap()
+}
 
 /** A soft wash in the wallpaper's main colours, for when the picture itself can't be read. */
 private fun colourBlend(context: Context, w: Int, h: Int): Bitmap? {

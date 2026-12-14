@@ -332,7 +332,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.3.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.3.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -556,8 +556,9 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
         BlurSource.MONODOT -> "Blurring your Monodot wallpaper."
         BlurSource.PHONE -> "Blurring your wallpaper."
         BlurSource.PICKED -> "Blurring the picture you chose."
+        BlurSource.PREVIEW -> "Blurring your live wallpaper's preview. For the exact picture, choose it from your gallery."
         BlurSource.COLOURS, BlurSource.NONE ->
-            "Your phone keeps the wallpaper picture private, so the blur can't use it yet. Allow access, or choose the same picture from your gallery."
+            "Your phone keeps the wallpaper picture private, so for now the blur uses its colours. Tap Allow access and switch Monodot on, or choose the same picture from your gallery."
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
         Text(note, color = p.fg3, fontSize = 13.sp)
@@ -565,7 +566,11 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Allow access", primary = false) {
-                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    prefs.blurHintDone = true
+                    if (android.os.Build.VERSION.SDK_INT == 33) {
+                        // Android 13 lets the wallpaper be read with the photos permission.
+                        askRead.launch(android.Manifest.permission.READ_MEDIA_IMAGES)
+                    } else if (android.os.Build.VERSION.SDK_INT >= 30) {
                         context.startSafely(
                             Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
                         )
@@ -573,7 +578,7 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
                         askRead.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
                     }
                 }
-                PillButton(if (source == BlurSource.PICKED) "Change picture" else "Choose picture", primary = false) { pick.launch("image/*") }
+                PillButton(if (source == BlurSource.PICKED) "Change picture" else "Choose picture", primary = false) { prefs.blurHintDone = true; pick.launch("image/*") }
             }
         }
     }
