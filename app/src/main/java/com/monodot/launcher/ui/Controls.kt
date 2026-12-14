@@ -36,6 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -140,27 +143,7 @@ fun <T> ChoiceRow(title: String?, options: List<Pair<T, String>>, selected: T, s
                 if (title != null) Text(title, color = p.fg, fontSize = 16.sp)
                 if (subtitle != null) Text(subtitle, color = p.fg3, fontSize = 13.sp, lineHeight = 17.sp)
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.cardHigh).padding(4.dp),
-                ) {
-                    options.forEach { (value, label) ->
-                        val on = value == selected
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (on) p.fg else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { onSelect(value) }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            FitText(
-                                label, color = if (on) p.bg else p.fg2, maxSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp),
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                }
+                SlidingSegments(options, selected, onSelect)
             }
         }
     } else {
@@ -264,5 +247,95 @@ fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = t
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = if (primary) p.bg else p.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+
+/**
+ * The segmented bar: the light pill slides between options, and you can drag it along the bar
+ * as well as tap. The choice follows your finger, and the pill settles on the nearest option.
+ */
+@Composable
+private fun <T> SlidingSegments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    val p = LocalPalette.current
+    val n = options.size
+    val selIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val pos = remember { androidx.compose.animation.core.Animatable(selIndex.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val latestSelect by androidx.compose.runtime.rememberUpdatedState(onSelect)
+    val latestSel by androidx.compose.runtime.rememberUpdatedState(selIndex)
+    val settle = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 700f)
+    androidx.compose.runtime.LaunchedEffect(selIndex) {
+        if (!dragging) pos.animateTo(selIndex.toFloat(), settle)
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.cardHigh).padding(4.dp),
+    ) {
+        val segW = constraints.maxWidth / n.toFloat()
+        fun pick(i: Int) {
+            if (i != latestSel) {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                latestSelect(options[i].first)
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val r = size.height / 2f
+                    drawRoundRect(
+                        p.fg,
+                        topLeft = androidx.compose.ui.geometry.Offset(pos.value * segW, 0f),
+                        size = androidx.compose.ui.geometry.Size(segW, size.height),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                    )
+                }
+                .pointerInput(n, segW) {
+                    androidx.compose.foundation.gestures.detectTapGestures { o ->
+                        val i = (o.x / segW).toInt().coerceIn(0, n - 1)
+                        pick(i)
+                        scope.launch { pos.animateTo(i.toFloat(), settle) }
+                    }
+                }
+                .pointerInput(n, segW) {
+                    var cur = 0f
+                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                        onDragStart = { o ->
+                            dragging = true
+                            cur = (o.x / segW - 0.5f).coerceIn(0f, (n - 1).toFloat())
+                            scope.launch { pos.animateTo(cur, androidx.compose.animation.core.tween(90)) }
+                        },
+                        onHorizontalDrag = { ch, dx ->
+                            ch.consume()
+                            cur = (cur + dx / segW).coerceIn(0f, (n - 1).toFloat())
+                            scope.launch { pos.snapTo(cur) }
+                            pick(kotlin.math.round(cur).toInt())
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            val i = kotlin.math.round(cur).toInt()
+                            pick(i)
+                            scope.launch { pos.animateTo(i.toFloat(), settle) }
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            scope.launch { pos.animateTo(latestSel.toFloat(), settle) }
+                        },
+                    )
+                },
+        ) {
+            options.forEachIndexed { i, (_, label) ->
+                val near = (1f - kotlin.math.abs(i - pos.value)).coerceIn(0f, 1f)
+                Box(Modifier.weight(1f).padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                    FitText(
+                        label, color = androidx.compose.ui.graphics.lerp(p.fg2, p.bg, near), maxSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        fontWeight = if (near > 0.5f) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
     }
 }

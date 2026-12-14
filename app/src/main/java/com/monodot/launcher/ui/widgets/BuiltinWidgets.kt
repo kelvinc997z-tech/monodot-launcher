@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.monodot.launcher.ui.Text
+import com.monodot.launcher.ui.TapTrack
+import com.monodot.launcher.ui.trackTap
 import com.monodot.launcher.ui.tr
 import com.monodot.launcher.ui.I18n
 import androidx.compose.runtime.Composable
@@ -161,14 +163,16 @@ fun WidgetFrame(
         val f = contrast(fill)
         WColors(f, f.copy(alpha = 0.7f), f.copy(alpha = 0.18f), f)
     } else WColors(p.fg, p.fg2, p.dotOff, p.accent)
+    val tap = remember { TapTrack() }
     Box(
         modifier
             .graphicsLayer { val k = scale.value; scaleX = k; scaleY = k }
             .then(if (shape != null) Modifier.clip(shape).background(bg) else Modifier)
+            .trackTap(tap)
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
-                onClick = { onClick?.invoke() },
+                onClick = { if (tap.allows()) onClick?.invoke() },
                 onLongClick = onLongPress?.let { act ->
                     {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)

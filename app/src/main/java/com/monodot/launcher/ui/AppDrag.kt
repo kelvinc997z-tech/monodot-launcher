@@ -67,6 +67,9 @@ fun Modifier.drawerItemGestures(
                 val press = PressInteraction.Press(down.position)
                 interaction?.tryEmit(press)
                 val slop = viewConfiguration.touchSlop
+                // A touch that lands while things are moving only stops them; a tap must also stay still.
+                val busyAtDown = TapGuard.busy()
+                var far = 0f
                 fun window(p: Offset): Offset = coords[0]?.takeIf { it.isAttached }?.localToWindow(p) ?: p
                 // Before the hold: a tap, a scroll (someone else's), or the hold itself (null).
                 val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -75,8 +78,10 @@ fun Modifier.drawerItemGestures(
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         if (ch.isConsumed) break
-                        if (!ch.pressed) { outcome = "tap"; break }
-                        if ((ch.position - down.position).getDistance() > slop) break
+                        val d = (ch.position - down.position).getDistance()
+                        if (d > far) far = d
+                        if (!ch.pressed) { if (!busyAtDown && far <= slop * TapGuard.TAP_SHARE) outcome = "tap"; break }
+                        if (d > slop) break
                     }
                     outcome
                 }

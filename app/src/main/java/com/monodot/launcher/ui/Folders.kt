@@ -99,7 +99,7 @@ fun FolderTile(item: HomeItem, w: Int, h: Int, cell: Dp, vm: LauncherViewModel, 
                                             val app = apps[i]
                                             AppIcon(
                                                 app, prefs.iconStyle, prefs.iconShape, icon,
-                                                if (single) Modifier else Modifier.clickable { vm.launch(app, view, null) },
+                                                if (single) Modifier else Modifier.guardedClick { vm.launch(app, view, null) },
                                             )
                                         }
                                     }

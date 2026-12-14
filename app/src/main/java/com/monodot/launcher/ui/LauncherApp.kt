@@ -373,9 +373,12 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     val drawerScrolling = drawerGrid.isScrollInProgress || drawerList.isScrollInProgress
     LaunchedEffect(drawerScrolling) {
         val a = context as? android.app.Activity ?: return@LaunchedEffect
+        var n = 0
         while (drawerScrolling) {
-            com.monodot.launcher.system.RefreshRate.touched(a)
-            kotlinx.coroutines.delay(500)
+            // A touch while the list moves only stops it; it doesn't open the app under the finger.
+            TapGuard.hold()
+            if (n++ % 5 == 0) com.monodot.launcher.system.RefreshRate.touched(a)
+            kotlinx.coroutines.delay(100)
         }
     }
     var focusBack by remember { mutableIntStateOf(0) }
@@ -543,6 +546,14 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
     // Icons come back as soon as the drawer starts to open, and hide again early on its way down,
     // not only once it has fully closed.
+    // While the drawer slides, a touch is part of the swipe, never a tap on an app.
+    val drawerMoving = drawer.isRunning
+    LaunchedEffect(drawerMoving) {
+        while (drawerMoving) {
+            TapGuard.hold()
+            kotlinx.coroutines.delay(100)
+        }
+    }
     val drawerForIcons by remember {
         derivedStateOf { if (drawer.isRunning && drawer.targetValue == 0f) drawer.value > 0.4f else drawer.value > 0.005f }
     }

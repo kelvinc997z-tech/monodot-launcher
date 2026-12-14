@@ -197,16 +197,13 @@ fun AppDrawer(
             .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
             .imePadding(),
     ) {
-        // Handle: drag down here to close.
+        // A strip at the top you can drag down to close; nothing drawn in it.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(18.dp)
                 .draggable(headerDrag, Orientation.Vertical, onDragStopped = { onHeaderDragStop(it) }),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(p.fg3.copy(alpha = 0.5f)))
-        }
+        )
         if (prefs.drawerSearch && !prefs.drawerSearchBottom) search()
 
         val web: @Composable () -> Unit = {

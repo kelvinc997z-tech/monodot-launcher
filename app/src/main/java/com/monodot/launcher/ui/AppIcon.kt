@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.composed
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -215,6 +216,7 @@ fun AppTile(
     // Kept outside Compose state: it changes on every scroll frame and is only needed at tap time.
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun bounds(): CRect = coords[0]?.takeIf { it.isAttached }?.boundsInWindow() ?: CRect.Zero
+    val tap = remember { TapTrack() }
     Box(modifier, contentAlignment = Alignment.Center) {
         Column(
             Modifier
@@ -225,10 +227,10 @@ fun AppTile(
                         onHeld = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); ownMenu = true },
                         onMenu = { ownMenu = true },
                         onDragOut = { ownMenu = false },
-                    ) else Modifier.combinedClickable(
+                    ) else Modifier.trackTap(tap).combinedClickable(
                         interactionSource = source,
                         indication = null,
-                        onClick = { onOpen(view, bounds().toScreen(view)) },
+                        onClick = { if (tap.allows()) onOpen(view, bounds().toScreen(view)) },
                         onLongClick = if (!longPress) null else ({
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             ownMenu = true
@@ -284,5 +286,7 @@ fun Modifier.fill() = this.fillMaxSize()
 
 /** combinedClickable without a ripple, kept in one place. */
 @OptIn(ExperimentalFoundationApi::class)
-fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
-    this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: () -> Unit): Modifier = composed {
+    val tap = remember { TapTrack() }
+    this.trackTap(tap).combinedClickable(onClick = { if (tap.allows()) onClick() }, onLongClick = onLongClick)
+}
