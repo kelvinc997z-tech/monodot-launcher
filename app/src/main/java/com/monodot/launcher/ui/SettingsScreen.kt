@@ -212,7 +212,8 @@ fun SettingsScreen(
                     subtitle = if (packs.isEmpty()) "Install an icon pack from the Play Store to use it here" else null,
                 ) { prefs.iconPack = it }
             }
-            if (prefs.iconPack.isNotBlank()) item {
+            // Also shown when single apps use a pack icon picked with Change icon, since it applies to those too.
+            if (prefs.iconPack.isNotBlank() || prefs.customIcons.values.any { it.startsWith("pack:") }) item {
                 SwitchRow("Restyle icon pack icons", prefs.iconPackAdapt, "Turn the pack's icons into dots or simple shapes. Off keeps them as the pack draws them.") {
                     prefs.iconPackAdapt = it
                 }

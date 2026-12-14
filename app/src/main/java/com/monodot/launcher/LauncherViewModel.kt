@@ -163,14 +163,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private val pickedPacks = java.util.concurrent.ConcurrentHashMap<String, IconPack>()
 
-    /** One app's own icon choice: a pack icon exactly as the pack draws it, or a picture made into dots. */
+    /** One app's own icon choice: a pack icon (restyled or as the pack draws it, by the same switch as whole packs), or a picture in your Style. */
     private fun customSource(spec: String, dpi: Int): IconSource? = when {
         spec.startsWith("pack:") -> {
             val rest = spec.removePrefix("pack:")
             val pkg = rest.substringBefore(':')
             val name = rest.substringAfter(':')
             val p = pickedPacks[pkg] ?: IconPack.load(context, pkg)?.also { pickedPacks[pkg] = it }
-            p?.drawableNamed(name, dpi)?.let { engine.analyzePack(it, adapt = false) }
+            p?.drawableNamed(name, dpi)?.let { engine.analyzePack(it, adapt = prefs.iconPackAdapt) }
         }
         spec.startsWith("file:") -> {
             val bmp = android.graphics.BitmapFactory.decodeFile(spec.removePrefix("file:"))
