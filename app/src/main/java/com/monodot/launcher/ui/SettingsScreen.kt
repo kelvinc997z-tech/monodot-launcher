@@ -163,13 +163,6 @@ fun SettingsScreen(
                     prefs.appFont = FontChoice.valueOf(it)
                 }
             }
-            item {
-                ChoiceRow(
-                    "Refresh rate", listOf("adaptive" to "Adaptive", "standard" to "Standard"), prefs.refreshMode,
-                    if (prefs.refreshMode == "adaptive") "Your phone's highest rate while you touch, scroll or swipe, then 60 Hz once nothing moves"
-                    else "Stays at 60 Hz, which saves the most battery",
-                ) { prefs.refreshMode = it }
-            }
             item { SectionTitle("Wallpaper on home") }
             item { SwitchRow("Show wallpaper", prefs.showWallpaper) { prefs.showWallpaper = it } }
             if (prefs.showWallpaper) item {
@@ -415,6 +408,15 @@ fun SettingsScreen(
             item { ChoiceRow("Clock format", TimeFormat.entries.map { it to it.label }, prefs.timeFormat) { prefs.timeFormat = it } }
 
                 }
+                SettingsTab.REFRESH -> {
+                    item {
+                        ChoiceRow(
+                            "Refresh rate", listOf("adaptive" to "Adaptive", "standard" to "Standard"), prefs.refreshMode,
+                            if (prefs.refreshMode == "adaptive") "Your phone's highest rate while you touch, scroll or swipe, then 60 Hz once nothing moves"
+                            else "Stays at 60 Hz, which saves the most battery",
+                        ) { prefs.refreshMode = it }
+                    }
+                }
                 SettingsTab.LANGUAGE -> {
                     item {
                         ChoiceRow(
@@ -441,6 +443,7 @@ fun SettingsScreen(
 enum class SettingsTab(val label: String, val sprite: List<String>) {
     LOOK("Look", Sprites.PALETTE),
     WALLPAPER("Wallpaper", Sprites.PICTURE),
+    REFRESH("Refresh rate", Sprites.BOLT),
     ICONS("Icons and labels", Sprites.APPS),
     HOME("Home screen", Sprites.HOME),
     DRAWER("App drawer", Sprites.DRAWER),
@@ -454,7 +457,7 @@ enum class SettingsTab(val label: String, val sprite: List<String>) {
 /** The first settings page: categories in grouped cards, like a phone's settings app. */
 private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab) -> Unit) {
     val groups = listOf(
-        listOf(SettingsTab.LOOK, SettingsTab.WALLPAPER),
+        listOf(SettingsTab.LOOK, SettingsTab.WALLPAPER, SettingsTab.REFRESH),
         listOf(SettingsTab.ICONS, SettingsTab.HOME, SettingsTab.DRAWER),
         listOf(SettingsTab.GESTURES, SettingsTab.STATUS_BAR, SettingsTab.PERMISSIONS),
         listOf(SettingsTab.LANGUAGE, SettingsTab.ABOUT),
@@ -501,6 +504,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
+        SettingsTab.REFRESH -> (if (prefs.refreshMode == "adaptive") "Adaptive" else "Standard") to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
         SettingsTab.ABOUT -> "3.0.1" to false
     }

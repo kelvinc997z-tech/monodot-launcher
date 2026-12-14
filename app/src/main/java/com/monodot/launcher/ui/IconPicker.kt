@@ -60,8 +60,10 @@ fun ChangeIconDialog(vm: LauncherViewModel, app: AppEntry, onDismiss: () -> Unit
     var packPkg by remember { mutableStateOf<String?>(null) }
     var packLabel by remember { mutableStateOf("") }
     val packs = remember { IconPack.installed(context) }
+    // Restyle into dots, or keep the icon as it's drawn: per app, and it applies to whatever you pick next too.
+    var restyle by remember { mutableStateOf(vm.customRestyled(app)) }
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) { vm.useIconPicture(app, uri); onDismiss() }
+        if (uri != null) { vm.useIconPicture(app, uri, restyle); onDismiss() }
     }
     Dialog(onDismissRequest = { if (packPkg != null) packPkg = null else onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -96,6 +98,11 @@ fun ChangeIconDialog(vm: LauncherViewModel, app: AppEntry, onDismiss: () -> Unit
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                SwitchRow("Restyle icon", restyle, "Turn this icon into dots like the rest. Off keeps it as drawn.") {
+                    restyle = it
+                    vm.setCustomRestyled(app, it)
+                }
                 Spacer(Modifier.height(12.dp))
                 PillButton("Use a picture", Modifier.fillMaxWidth()) { pickPicture.launch("image/*") }
                 if (vm.hasCustomIcon(app)) {
@@ -106,7 +113,7 @@ fun ChangeIconDialog(vm: LauncherViewModel, app: AppEntry, onDismiss: () -> Unit
                 PillButton("Cancel", Modifier.fillMaxWidth(), primary = false) { onDismiss() }
             } else {
                 PackIconGrid(pkg, app, onBack = { packPkg = null }) { name ->
-                    vm.setCustomIcon(app, "pack:$pkg:$name")
+                    vm.setCustomIcon(app, "pack:$pkg:$name" + if (restyle) "#dots" else "#raw")
                     onDismiss()
                 }
             }

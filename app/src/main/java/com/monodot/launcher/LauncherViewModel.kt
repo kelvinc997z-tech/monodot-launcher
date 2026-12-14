@@ -164,19 +164,37 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val pickedPacks = java.util.concurrent.ConcurrentHashMap<String, IconPack>()
 
     /** One app's own icon choice: a pack icon (restyled or as the pack draws it, by the same switch as whole packs), or a picture in your Style. */
-    private fun customSource(spec: String, dpi: Int): IconSource? = when {
-        spec.startsWith("pack:") -> {
-            val rest = spec.removePrefix("pack:")
-            val pkg = rest.substringBefore(':')
-            val name = rest.substringAfter(':')
-            val p = pickedPacks[pkg] ?: IconPack.load(context, pkg)?.also { pickedPacks[pkg] = it }
-            p?.drawableNamed(name, dpi)?.let { engine.analyzePack(it, adapt = prefs.iconPackAdapt) }
+    private fun customSource(full: String, dpi: Int): IconSource? {
+        val spec = full.substringBefore('#')
+        val mode = full.substringAfter('#', "")
+        return when {
+            spec.startsWith("pack:") -> {
+                val rest = spec.removePrefix("pack:")
+                val pkg = rest.substringBefore(':')
+                val name = rest.substringAfter(':')
+                val p = pickedPacks[pkg] ?: IconPack.load(context, pkg)?.also { pickedPacks[pkg] = it }
+                val adapt = when (mode) { "dots" -> true; "raw" -> false; else -> prefs.iconPackAdapt }
+                p?.drawableNamed(name, dpi)?.let { engine.analyzePack(it, adapt = adapt) }
+            }
+            spec.startsWith("file:") -> {
+                val bmp = android.graphics.BitmapFactory.decodeFile(spec.removePrefix("file:"))
+                val d = bmp?.let { android.graphics.drawable.BitmapDrawable(context.resources, it) }
+                if (d == null) null else if (mode == "raw") engine.analyzePack(d, adapt = false) else engine.analyze(d, fromPack = true)
+            }
+            else -> null
         }
-        spec.startsWith("file:") -> {
-            val bmp = android.graphics.BitmapFactory.decodeFile(spec.removePrefix("file:"))
-            bmp?.let { engine.analyze(android.graphics.drawable.BitmapDrawable(context.resources, it), fromPack = true) }
-        }
-        else -> null
+    }
+
+    /** Whether [app]'s own icon is restyled into dots: its own choice, else the pack switch (pictures default to restyled). */
+    fun customRestyled(app: AppEntry): Boolean {
+        val full = prefs.customIcons[app.key] ?: return prefs.iconPackAdapt
+        return when (full.substringAfter('#', "")) { "dots" -> true; "raw" -> false; else -> full.startsWith("file:") || prefs.iconPackAdapt }
+    }
+
+    /** Sets the restyle choice on [app]'s own icon, if it has one. */
+    fun setCustomRestyled(app: AppEntry, on: Boolean) {
+        val full = prefs.customIcons[app.key] ?: return
+        setCustomIcon(app, full.substringBefore('#') + if (on) "#dots" else "#raw")
     }
 
     /** Sets or clears ([spec] null) the icon picked for [app]. */
@@ -185,13 +203,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val old = m[app.key]
         if (spec == null) m.remove(app.key) else m[app.key] = spec
         prefs.customIcons = m
-        if (old != null && old != spec && old.startsWith("file:")) runCatching { java.io.File(old.removePrefix("file:")).delete() }
+        if (old != null && old.substringBefore('#') != spec?.substringBefore('#') && old.startsWith("file:")) runCatching { java.io.File(old.substringBefore('#').removePrefix("file:")).delete() }
     }
 
     fun hasCustomIcon(app: AppEntry) = prefs.customIcons.containsKey(app.key)
 
     /** Copies a picked picture into Monodot, square and small, and uses it as [app]'s icon. */
-    fun useIconPicture(app: AppEntry, uri: android.net.Uri) {
+    fun useIconPicture(app: AppEntry, uri: android.net.Uri, restyle: Boolean = true) {
         viewModelScope.launch {
             val path = withContext(Dispatchers.IO) {
                 runCatching {
@@ -205,7 +223,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     f.absolutePath
                 }.getOrNull()
             }
-            if (path != null) setCustomIcon(app, "file:$path")
+            if (path != null) setCustomIcon(app, "file:$path" + if (restyle) "#dots" else "#raw")
             else android.widget.Toast.makeText(context, com.monodot.launcher.ui.tr("Couldn't read that picture"), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
