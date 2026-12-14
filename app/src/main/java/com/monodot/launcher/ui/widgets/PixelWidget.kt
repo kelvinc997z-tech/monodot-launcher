@@ -84,12 +84,12 @@ object PixelArt {
             val movie = android.graphics.Movie.decodeFile(path) ?: return@runCatching null
             val mw = max(1, movie.width()); val mh = max(1, movie.height())
             val duration = movie.duration()
-            val (s, dx, dy) = cropScale(mw, mh).let { Triple(it[0], it[1], it[2]) }
+            val (s, dx, dy) = cropScale(mw, mh).let { Triple(it[0], it[2], it[3]) }; val sy = cropScale(mw, mh)[1]
             val step = 70
             val total = if (duration <= 0) 1 else min(120, max(1, duration / step))
             for (i in 0 until total) {
                 work.eraseColor(0)
-                canvas.save(); canvas.translate(dx, dy); canvas.scale(s, s)
+                canvas.save(); canvas.translate(dx, dy); canvas.scale(s, sy)
                 movie.setTime(if (duration <= 0) 0 else i * step % duration)
                 movie.draw(canvas, 0f, 0f, paint)
                 canvas.restore()
@@ -102,8 +102,8 @@ object PixelArt {
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= WORK && bounds.outHeight / (sample * 2) >= WORK) sample *= 2
             val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@runCatching null
-            val (s, dx, dy) = cropScale(bmp.width, bmp.height).let { Triple(it[0], it[1], it[2]) }
-            canvas.save(); canvas.translate(dx, dy); canvas.scale(s, s)
+            val (s, dx, dy) = cropScale(bmp.width, bmp.height).let { Triple(it[0], it[2], it[3]) }; val sy = cropScale(bmp.width, bmp.height)[1]
+            canvas.save(); canvas.translate(dx, dy); canvas.scale(s, sy)
             canvas.drawBitmap(bmp, 0f, 0f, paint)
             canvas.restore()
             bmp.recycle()
@@ -144,7 +144,7 @@ object PixelArt {
  * following brightness, instead of the picture's own colours.
  */
 @Composable
-fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false) {
+fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false, stretch: Boolean = true) {
     // Fill the whole frame: the grid follows the widget's real width and height, so the picture
     // reaches the edges with only a thin rim instead of a thick border on one side.
     BoxWithConstraints(Modifier.fillMaxSize().padding(2.dp)) {
@@ -152,16 +152,16 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
         val step = shortPx / (min(w, h) * density).coerceAtLeast(4)
         val cols = (constraints.maxWidth / step).toInt().coerceAtLeast(4)
         val rows = (constraints.maxHeight / step).toInt().coerceAtLeast(4)
-        PixelGrid(path, cols, rows, mono, play, focus)
+        PixelGrid(path, cols, rows, mono, play, focus, stretch, frame = LocalFrameShape.current)
     }
 }
 
 @Composable
-private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: Boolean, focus: Boolean) {
+private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: Boolean, focus: Boolean, stretch: Boolean, frame: androidx.compose.ui.graphics.Shape?) {
     val p = LocalPalette.current
     val shape = LocalDotShape.current
-    val frames by produceState<DotFrames?>(null, path, cols, rows) {
-        value = if (path == null) null else withContext(Dispatchers.Default) { PixelArt.decode(path, cols, rows) }
+    val frames by produceState<DotFrames?>(null, path, cols, rows, stretch) {
+        value = if (path == null) null else withContext(Dispatchers.Default) { PixelArt.decode(path, cols, rows, stretch) }
     }
     var index by remember { mutableIntStateOf(0) }
     val f = frames
@@ -193,11 +193,16 @@ private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: 
             val ox = (size.width - pitch * cols) / 2f
             val oy = (size.height - pitch * rows) / 2f
             val radius = pitch * 0.42f
+            // Only whole dots inside the frame's curve, so the corners follow its shape instead of cutting dots in half.
+            val pad = 2.dp.toPx()
+            val outline = frame?.createOutline(androidx.compose.ui.geometry.Size(size.width + pad * 2, size.height + pad * 2), layoutDirection, this)
+            fun inside(c: Offset): Boolean = fitsIn(outline, c.x + pad, c.y + pad, radius + pad * 0.5f)
             if (f == null) {
                 // No picture yet: a faint grid with a dotted frame, so the widget is easy to find.
                 for (r in 0 until rows) for (c in 0 until cols) {
                     val edge = r == 0 || c == 0 || r == rows - 1 || c == cols - 1
-                    drawDot(shape, if (edge) p.fg3 else p.dotOff, Offset(ox + c * pitch + pitch / 2, oy + r * pitch + pitch / 2), radius * 0.8f)
+                    val at = Offset(ox + c * pitch + pitch / 2, oy + r * pitch + pitch / 2)
+                    if (inside(at)) drawDot(shape, if (edge) p.fg3 else p.dotOff, at, radius * 0.8f)
                 }
                 return@Canvas
             }
@@ -210,12 +215,14 @@ private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: 
                     val level = levels[r * cols + c]
                     if (level < 0.06f) continue
                     val center = Offset(ox + c * pitch + pitch / 2, oy + r * pitch + pitch / 2)
+                    if (!inside(center)) continue
                     drawDot(shape, p.fg, center, radius * (0.3f + 0.7f * level))
                     continue
                 }
                 val a = (argb ushr 24) / 255f
                 if (a < 0.12f) continue
                 val center = Offset(ox + c * pitch + pitch / 2, oy + r * pitch + pitch / 2)
+                if (!inside(center)) continue
                 if (mono) {
                     val lum = (0.2126f * ((argb shr 16) and 0xFF) + 0.7152f * ((argb shr 8) and 0xFF) + 0.0722f * (argb and 0xFF)) / 255f
                     val level = if (p.isDark) lum else 1f - lum
@@ -229,6 +236,26 @@ private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: 
     }
 }
 
+
+/** True when a dot of [r] centred at x, y sits wholly inside [outline] (none means no frame to follow). */
+private fun fitsIn(outline: androidx.compose.ui.graphics.Outline?, x: Float, y: Float, r: Float): Boolean = when (outline) {
+    null -> true
+    is androidx.compose.ui.graphics.Outline.Rectangle -> outline.rect.let { x - r >= it.left && x + r <= it.right && y - r >= it.top && y + r <= it.bottom }
+    is androidx.compose.ui.graphics.Outline.Rounded -> {
+        val rr = outline.roundRect
+        val cr = min(rr.topLeftCornerRadius.x, min(rr.width, rr.height) / 2f)
+        val inRect = x - r >= rr.left && x + r <= rr.right && y - r >= rr.top && y + r <= rr.bottom
+        if (!inRect) false else {
+            // How far into the nearest corner's circle the dot reaches.
+            val cx = x.coerceIn(rr.left + cr, rr.right - cr)
+            val cy = y.coerceIn(rr.top + cr, rr.bottom - cr)
+            val dx = x - cx; val dy = y - cy
+            val room = (cr - r).coerceAtLeast(0f)
+            dx * dx + dy * dy <= room * room
+        }
+    }
+    is androidx.compose.ui.graphics.Outline.Generic -> outline.path.getBounds().let { x - r >= it.left && x + r <= it.right && y - r >= it.top && y + r <= it.bottom }
+}
 
 /**
  * Picks out the main subject of a frame for mono drawing: the background colour is read from the
