@@ -65,17 +65,19 @@ object PixelArt {
      * ~70 ms (up to 120 frames); other pictures give one frame.
      */
     @Suppress("DEPRECATION")
-    fun decode(path: String, cols: Int, rows: Int): DotFrames? = runCatching {
+    fun decode(path: String, cols: Int, rows: Int, stretch: Boolean = false): DotFrames? = runCatching {
         val work = Bitmap.createBitmap(max(1, cols * 6), max(1, rows * 6), Bitmap.Config.ARGB_8888)
         val canvas = ACanvas(work)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         val frames = ArrayList<IntArray>()
         val delays = ArrayList<Int>()
 
+        // Scale x, scale y, then the offset. Stretch fits the whole picture to the grid;
+        // crop scales it evenly to cover the grid and centres it.
         fun cropScale(srcW: Int, srcH: Int): FloatArray {
-            // Scale so the picture covers the grid, then centre it.
+            if (stretch) return floatArrayOf(work.width / srcW.toFloat(), work.height / srcH.toFloat(), 0f, 0f)
             val s = max(work.width / srcW.toFloat(), work.height / srcH.toFloat())
-            return floatArrayOf(s, (work.width - srcW * s) / 2f, (work.height - srcH * s) / 2f)
+            return floatArrayOf(s, s, (work.width - srcW * s) / 2f, (work.height - srcH * s) / 2f)
         }
 
         if (isGif(path)) {

@@ -109,6 +109,9 @@ val SHORTCUT_PANELS = listOf("wifi" to "Wi-Fi", "internet" to "Internet", "volum
 val PROGRESS_MODES = listOf("day" to "Day", "week" to "Week", "month" to "Month", "year" to "Year")
 
 /** The background shape a widget gets for its size and shape setting; null means no background. */
+/** The shape a widget's frame is cut to, so dots inside can follow its curve. Null when there's no frame. */
+val LocalFrameShape = androidx.compose.runtime.staticCompositionLocalOf<Shape?> { null }
+
 fun widgetShape(item: HomeItem, w: Int, h: Int): Shape? {
     val round = RoundedCornerShape(28.dp)
     val pill = RoundedCornerShape(50)
@@ -173,16 +176,32 @@ fun WidgetFrame(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalW provides colors) { content() }
+        CompositionLocalProvider(LocalW provides colors, LocalFrameShape provides shape) { content() }
     }
 }
 
 @Composable
 private fun Label(text: String, size: TextUnit, color: Color = LocalW.current.fg2, weight: FontWeight = FontWeight.Medium, modifier: Modifier = Modifier) {
+    if (com.monodot.launcher.ui.LocalWidgetDots.current) { DotLabel(text, size, color, modifier); return }
     Text(
         text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         fontFamily = com.monodot.launcher.ui.LocalWidgetFont.current ?: com.monodot.launcher.ui.LocalAppFont.current, modifier = modifier,
     )
+}
+
+/** Small text drawn in dots, about as tall as the [size] text it stands in for, shortened to fit. */
+@Composable
+private fun DotLabel(text: String, size: TextUnit, color: Color, modifier: Modifier) {
+    val clean = remember(text) { com.monodot.launcher.ui.DotFont.sanitize(text) }
+    if (clean.isEmpty()) return
+    val pitch = (size.value * 0.16f).coerceIn(1.4f, 3.2f).dp
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val fitted = remember(clean, maxWidth, pitch) {
+            val cols = if (maxWidth == Dp.Infinity) Int.MAX_VALUE else (maxWidth / pitch).toInt()
+            com.monodot.launcher.ui.DotFont.fit(clean, cols)
+        }
+        com.monodot.launcher.ui.DotMatrixText(fitted, dotPitch = pitch, color = color, dotRatio = 0.82f)
+    }
 }
 
 /** Dot text scaled to fit [maxW] x [maxH]. */
@@ -237,7 +256,11 @@ fun BuiltinWidget(
     val rev = com.monodot.launcher.ui.Fonts.revision.intValue
     val font = if (own.isEmpty()) com.monodot.launcher.ui.LocalWidgetFont.current
         else remember(own, appFont, rev) { com.monodot.launcher.ui.Fonts.widgetFamily(context, own, appFont) }
-    CompositionLocalProvider(com.monodot.launcher.ui.LocalWidgetFont provides font) { BuiltinWidgetBody(item, w, h, vm, onLongPress, onOpenOptions, onOpenSearch, modifier, type) }
+    val dots = if (own.isEmpty()) com.monodot.launcher.ui.LocalWidgetDots.current else own == "dots"
+    CompositionLocalProvider(
+        com.monodot.launcher.ui.LocalWidgetFont provides font,
+        com.monodot.launcher.ui.LocalWidgetDots provides dots,
+    ) { BuiltinWidgetBody(item, w, h, vm, onLongPress, onOpenOptions, onOpenSearch, modifier, type) }
 }
 
 @Composable
@@ -317,6 +340,7 @@ private fun BuiltinWidgetBody(
                     mono = item.opt("mono", "0") == "1",
                     play = item.opt("play", "1") == "1",
                     focus = item.opt("focus", "0") == "1",
+                    stretch = item.opt("fit", "stretch") == "stretch",
                 )
             }
         }

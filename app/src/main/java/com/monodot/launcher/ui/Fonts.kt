@@ -24,8 +24,11 @@ enum class FontChoice(val label: String, val system: String?) {
 /** The launcher's own text font. */
 val LocalAppFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 
-/** The font widgets draw their text in, or null for Monodot's dots. */
+/** The font widgets draw their small text in. Null falls back to the launcher's font. */
 val LocalWidgetFont = staticCompositionLocalOf<FontFamily?> { null }
+
+/** True when widgets draw their small text in dots too, to match the big dot numbers. */
+val LocalWidgetDots = staticCompositionLocalOf { false }
 
 object Fonts {
     const val APP = "app"
@@ -84,9 +87,9 @@ object Fonts {
     val appChoices: List<Pair<String, String>> = picks.map { it.name to it.label }
 
     val widgetChoices: List<Pair<String, String>> =
-        listOf("app" to "Launcher font") + listOf(FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.MONO, FontChoice.CUSTOM).map { it.name to it.label }
+        listOf("app" to "Launcher font", "dots" to "Dots") + listOf(FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.CUSTOM).map { it.name to it.label }
 
     /** For one widget: follow the others, or one of a few fonts, with your own font sixth. */
     val oneWidgetChoices: List<Pair<String, String>> =
-        listOf("" to "Same as others", "app" to "Launcher font") + listOf(FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.CUSTOM).map { it.name to it.label }
+        listOf("" to "Same as others", "app" to "Launcher font", "dots" to "Dots") + listOf(FontChoice.LIGHT, FontChoice.BOLD, FontChoice.CUSTOM).map { it.name to it.label }
 }

@@ -152,6 +152,7 @@ fun MonodotTheme(prefs: Prefs, content: @Composable () -> Unit) {
         LocalLabelFont provides prefs.labelFont,
         LocalAppFont provides appFont,
         LocalWidgetFont provides widgetFont,
+        LocalWidgetDots provides (prefs.widgetFont == "dots"),
     ) {
         MaterialTheme(colorScheme = scheme, typography = type, content = content)
     }

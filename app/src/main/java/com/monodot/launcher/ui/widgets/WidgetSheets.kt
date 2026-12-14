@@ -130,6 +130,7 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                         pick.launch("image/*")
                     }
                     ChoiceRow("Dots", listOf("10" to "Large", "14" to "Medium", "20" to "Fine"), live.opt("dots", "14")) { set("dots", it) }
+                    ChoiceRow("Picture", listOf("stretch" to "Stretch to fit", "crop" to "Crop to fill"), live.opt("fit", "stretch")) { set("fit", it) }
                     ChoiceRow("Colours", listOf("0" to "Picture", "1" to "Mono"), live.opt("mono", "0")) { set("mono", it) }
                     if (live.opt("mono", "0") == "1") {
                         SwitchRow("Bring out the subject", live.opt("focus", "0") == "1", "Finds the main shape, draws its outline and fades the background") {
