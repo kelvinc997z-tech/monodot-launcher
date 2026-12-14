@@ -63,6 +63,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.monodot.launcher.LauncherViewModel
 import com.monodot.launcher.data.AppEntry
 import com.monodot.launcher.data.DrawerLayout
@@ -113,11 +114,12 @@ fun AppDrawer(
 
     LaunchedEffect(open) {
         if (!open) {
-            gridState.scrollToItem(0)
-            listState.scrollToItem(0)
+            // Clear the search first: the scrolls below can be cut short if the drawer opens again quickly.
             query = ""
             focusManager.clearFocus()
             keyboard?.hide()
+            runCatching { gridState.scrollToItem(0) }
+            runCatching { listState.scrollToItem(0) }
         } else if (prefs.drawerAutoKeyboard) {
             runCatching { focus.requestFocus(); keyboard?.show() }
         }
@@ -129,9 +131,12 @@ fun AppDrawer(
     val visible = remember(vm.apps, prefs.hiddenApps) { vm.apps.filter { it.key !in prefs.hiddenApps } }
     val results = remember(visible, query) { filterApps(visible, query) }
 
+    val clearScope = androidx.compose.runtime.rememberCoroutineScope()
     fun launch(app: AppEntry, v: android.view.View?, r: android.graphics.Rect?) {
         vm.launch(app, v, r)
         onLaunched()
+        // The app is opening over the drawer, so clear the search once it's out of sight.
+        if (query.isNotEmpty()) clearScope.launch { kotlinx.coroutines.delay(300); query = "" }
     }
 
     val headerDrag = rememberDraggableState { onHeaderDrag(it) }
