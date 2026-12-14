@@ -42,6 +42,15 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.monodot.launcher.data.DrawerLayout
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
@@ -89,6 +98,7 @@ fun Context.findActivity(): Activity? {
 
 private data class PendingWidget(val id: Int, val info: AppWidgetProviderInfo)
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     val p = LocalPalette.current
@@ -116,10 +126,14 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     fun openDrawer(focus: Boolean = false, velocity: Float = 0f) {
         moving = null
         if (focus) searchFocusKey++
-        scope.launch { drawer.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 800f, visibilityThreshold = 0.001f), initialVelocity = velocity) }
+        scope.launch { drawer.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 1100f, visibilityThreshold = 0.002f), initialVelocity = velocity) }
     }
     fun closeDrawer(velocity: Float = 0f) {
-        scope.launch { drawer.animateTo(0f, spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f), initialVelocity = velocity) }
+        scope.launch {
+            // Stops as soon as the drawer is out of sight, so the home screen takes touches straight away.
+            drawer.animateTo(0f, spring(dampingRatio = 1f, stiffness = 1500f, visibilityThreshold = 0.01f), initialVelocity = velocity)
+            drawer.snapTo(0f)
+        }
     }
     fun dragDrawer(deltaFraction: Float) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -157,14 +171,19 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
 
     val swipeThreshold = with(density) { 56.dp.toPx() }
+    val pullTrigger = with(density) { 28.dp.toPx() }
     val homeScroll = remember {
         object : NestedScrollConnection {
             var draggingDrawer = false
             var down = 0f
             var up = 0f
+            var fired = false
+            // Called on every new touch, so nothing left over from an interrupted swipe slows the next one.
+            fun reset() { draggingDrawer = false; down = 0f; up = 0f; fired = false }
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
                 val dy = available.y
+                if (fired) return available
                 val upOpensDrawer = prefs.swipeUp == SwipeAction.DRAWER || prefs.swipeUp == SwipeAction.SEARCH
                 if (dy < 0f && upOpensDrawer) {
                     draggingDrawer = true
@@ -176,14 +195,20 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     return available
                 }
                 if (dy > 0f) down += dy else if (dy < 0f) up -= dy
-                return Offset.Zero
+                // Pulling down acts while the finger is still moving, so the shade opens at once.
+                if (down > pullTrigger && prefs.swipeDown != SwipeAction.NONE) {
+                    fired = true
+                    runSwipe(prefs.swipeDown)
+                }
+                return available
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 val wasDragging = draggingDrawer
-                draggingDrawer = false
+                val wasFired = fired
                 val d = down; val u = up
-                down = 0f; up = 0f
+                reset()
+                if (wasFired) return available
                 if (wasDragging) {
                     if (prefs.swipeUp == SwipeAction.SEARCH && (available.y < -900f || drawer.value > 0.4f)) searchFocusKey++
                     settleDrawer(available.y)
@@ -358,7 +383,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     val showOnboarding = !isDefault && !prefs.onboardingDone
 
     // ---- status bar ----
-    val drawerShown by remember { derivedStateOf { drawer.value > 0f } }
+    val drawerShown by remember { derivedStateOf { drawer.value > 0.005f } }
     // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
     var drawerReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
@@ -380,21 +405,21 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             p.isDark -> Color.Black.copy(alpha = prefs.wallpaperDim)
             else -> Color.White.copy(alpha = prefs.wallpaperDim)
         }
-        Box(Modifier.fillMaxSize().background(scrim))
-
-        val blurOn = prefs.menuBlur && prefs.menuOpacity < 0.99f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val blurOn = prefs.menuBlur && prefs.menuOpacity < 0.99f
         val blurPx = with(density) { (8 + 34 * prefs.blurStrength).dp.toPx() }
-        // The wallpaper sits behind the window, so it is blurred by the window itself where the phone allows it.
-        LaunchedEffect(blurOn, blurPx) {
-            val window = activity?.window ?: return@LaunchedEffect
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@LaunchedEffect
-            if (!blurOn) { runCatching { window.setBackgroundBlurRadius(0) }; return@LaunchedEffect }
-            var last = -1
-            snapshotFlow { drawer.value }.collect { d ->
-                val r = (blurPx * d).roundToInt()
-                if (r != last) { last = r; runCatching { window.setBackgroundBlurRadius(r) } }
-            }
+        // A blurred copy of the wallpaper fades in over the real one as the drawer opens.
+        val blurredWall = rememberBlurredWallpaper(prefs, prefs.blurStrength, enabled = blurOn && prefs.showWallpaper && drawerReady)
+        if (blurOn && prefs.showWallpaper && blurredWall != null) {
+            Image(
+                blurredWall, null,
+                Modifier.fillMaxSize().graphicsLayer { alpha = drawer.value },
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Low,
+            )
         }
+        Box(Modifier.fillMaxSize().background(scrim))
+        // No stretch effect on home: a leftover stretch would soak up the start of the next swipe.
+        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
         HomeScreen(
             vm = vm,
             introKey = introKey,
@@ -415,10 +440,16 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             },
             onEditWidget = { editing = it },
             modifier = Modifier
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        homeScroll.reset()
+                    }
+                }
                 .graphicsLayer {
                     val cover = drawer.value
                     // Blur grows with the drawer, on the GPU, without rebuilding the screen.
-                    renderEffect = if (blurOn && cover > 0.02f) BlurEffect(blurPx * cover, blurPx * cover, TileMode.Decal) else null
+                    renderEffect = if (blurOn && cover > 0.02f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BlurEffect(blurPx * cover, blurPx * cover, TileMode.Decal) else null
                     // With blur, the home screen stays faintly behind the drawer as frosted glass.
                     // Without it, it fades out fully so only the wallpaper shows through.
                     alpha = 1f - cover * (if (blurOn) 0.55f + 0.45f * prefs.menuOpacity else 1f)
@@ -426,6 +457,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     scaleX = s; scaleY = s
                 },
         )
+        }
 
         if (drawerReady || drawerShown) {
             AppDrawer(

@@ -235,7 +235,7 @@ fun SettingsScreen(
                 }
             }
             item {
-                SwitchRow("Blur", prefs.menuBlur, "Frosts the home screen and wallpaper behind the drawer (Android 12 and newer)") { prefs.menuBlur = it }
+                SwitchRow("Blur", prefs.menuBlur, "Frosts the wallpaper and home screen behind the drawer. Needs some transparency to show.") { prefs.menuBlur = it }
             }
             if (prefs.menuBlur) item {
                 SliderRow("Blur strength", prefs.blurStrength, 0.1f..1f, valueText = "${(prefs.blurStrength * 100).roundToInt()}%") { prefs.blurStrength = it }
@@ -244,7 +244,8 @@ fun SettingsScreen(
                 ChoiceRow("Columns", (3..6).map { it to "$it" }, prefs.drawerColumns) { prefs.drawerColumns = it }
             }
             item { SwitchRow("Labels in drawer", prefs.drawerLabels) { prefs.drawerLabels = it } }
-            item { SwitchRow("Search bar at the bottom", prefs.drawerSearchBottom) { prefs.drawerSearchBottom = it } }
+            item { SwitchRow("Search bar", prefs.drawerSearch, "Hide it for a cleaner drawer. Swiping up to search still works.") { prefs.drawerSearch = it } }
+            if (prefs.drawerSearch) item { SwitchRow("Search bar at the bottom", prefs.drawerSearchBottom) { prefs.drawerSearchBottom = it } }
             item { SwitchRow("Open keyboard with the drawer", prefs.drawerAutoKeyboard) { prefs.drawerAutoKeyboard = it } }
             val hidden = vm.apps.filter { it.key in prefs.hiddenApps }
             item {
@@ -328,7 +329,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.2.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -497,6 +498,10 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
             scope.launch {
                 val ok = withContext(Dispatchers.Default) { StockWallpaper.apply(context, wp, accent, which) }
                 busy = false
+                if (ok && which and WallpaperManager.FLAG_SYSTEM != 0) {
+                    val id = runCatching { WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
+                    prefs.stockWallpaper = "${wp.name}|$accent|$id"
+                }
                 if (ok && !prefs.showWallpaper) prefs.showWallpaper = true
                 Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
             }

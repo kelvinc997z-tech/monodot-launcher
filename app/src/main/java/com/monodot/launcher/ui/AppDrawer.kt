@@ -197,7 +197,7 @@ fun AppDrawer(
         ) {
             Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(p.fg3.copy(alpha = 0.5f)))
         }
-        if (!prefs.drawerSearchBottom) search()
+        if (prefs.drawerSearch && !prefs.drawerSearchBottom) search()
 
         val web: @Composable () -> Unit = {
             if (query.isNotBlank()) {
@@ -263,7 +263,7 @@ fun AppDrawer(
             }
           }
         }
-        if (prefs.drawerSearchBottom) search()
+        if (prefs.drawerSearch && prefs.drawerSearchBottom) search()
     }
 
     renaming?.let { app ->
