@@ -387,25 +387,22 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
     val notifGone = com.monodot.launcher.system.NotifWatch.removed.intValue
     LaunchedEffect(notifGone) {
-        if (notifGone == 0 || !gapFixApplies()) return@LaunchedEffect
+        // With the shade down, the icons are already back and hide when it closes.
+        if (notifGone == 0 || !gapFixApplies() || !iconView.hasWindowFocus()) return@LaunchedEffect
         showClockForRedraw()
-        // With the shade down, the clock stays on behind it and goes when the shade closes.
-        if (!iconView.hasWindowFocus()) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
         if (iconView.hasWindowFocus()) hideAfterRedraw()
     }
+    // The notification shade works the same way as the drawer: every icon comes back the moment it opens,
+    // and they hide again as it closes, which is what lays the row out right after the drawer.
     LaunchedEffect(focusLost) {
-        // Without notification access there's no way to tell whether one went, so the clock comes back
-        // behind the shade every time it's pulled down, and goes again once it closes.
-        if (focusLost == 0 || !gapFixApplies() || com.monodot.launcher.system.NotifWatch.isEnabled(context)) return@LaunchedEffect
-        kotlinx.coroutines.delay(150)
-        if (!iconView.hasWindowFocus() && gapFixApplies()) showClockForRedraw()
+        if (focusLost == 0 || !gapFixApplies()) return@LaunchedEffect
+        clockBack = true
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StatusIcons.restore(context, prefs) }
     }
     LaunchedEffect(focusBack) {
         if (focusBack == 0 || !clockBack) return@LaunchedEffect
-        // Let the shade finish closing first.
-        kotlinx.coroutines.delay(250)
-        if (iconView.hasWindowFocus() && clockBack) hideAfterRedraw()
+        hideAfterRedraw()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LaunchCover.clear()

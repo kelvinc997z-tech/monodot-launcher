@@ -421,7 +421,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.9.4", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.9.5", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -487,7 +487,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "2.9.4" to false
+        SettingsTab.ABOUT -> "2.9.5" to false
     }
 }
 
