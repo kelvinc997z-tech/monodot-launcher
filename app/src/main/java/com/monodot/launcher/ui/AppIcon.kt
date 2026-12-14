@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -105,20 +106,50 @@ fun AppLabel(
 ) {
     val p = LocalPalette.current
     if (font == LabelFont.DOTS) {
-        val pitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f)
         val wide = remember(text) { text.any(DotFont::isWide) }
+        val cols = if (wide) 82 else 58
+        // A single long word ("Authenticator") gets finer dots rather than being cut in the middle.
+        val shrink = remember(text, lines) {
+            if (wide || lines <= 1) 1f else {
+                val longest = DotFont.sanitize(text).split(' ').maxOfOrNull { DotFont.layout(it).columns } ?: 0
+                if (longest > cols) (cols.toFloat() / longest).coerceAtLeast(0.7f) else 1f
+            }
+        }
+        val pitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f) * shrink
         // CJK uses a finer, taller grid so each character keeps its strokes; about 1.7x the height of capitals.
         val dot = if (wide) pitch * 0.72f else pitch
-        val rows = remember(text, lines) { dotLines(DotFont.sanitize(text), if (wide) 82 else 58, lines) }
+        val rows = remember(text, lines, shrink) { dotLines(DotFont.sanitize(text), (cols / shrink).toInt(), lines) }
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((pitch * 2).dp)) {
             rows.forEach { DotMatrixText(it, dotPitch = dot.dp, color = p.fg) }
         }
     } else {
-        Text(
-            text, modifier = modifier, color = p.fg, fontSize = sizeSp.sp, maxLines = lines,
-            lineHeight = (sizeSp * 1.15f).sp,
-            overflow = TextOverflow.Ellipsis, textAlign = align, fontFamily = font.family(),
-        )
+        val family = font.family()
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+            val room = constraints.maxWidth
+            // Lines only break between words. When one word is wider than the room ("Calculator"),
+            // the text gets a little smaller so the word stays whole, instead of "Calculato / r".
+            val fitted = remember(text, sizeSp, room, family, lines) {
+                val words = text.split(' ', '\u00A0').filter { it.isNotEmpty() }
+                if (lines <= 1 || room == androidx.compose.ui.unit.Constraints.Infinity || words.isEmpty() || text.any(DotFont::isWide)) sizeSp
+                else {
+                    fun widest(sz: Float) = words.maxOf { w ->
+                        measurer.measure(
+                            w, androidx.compose.ui.text.TextStyle(fontSize = sz.sp, fontFamily = family),
+                            maxLines = 1, softWrap = false,
+                        ).size.width
+                    }
+                    var s = sizeSp
+                    while (s > sizeSp * 0.7f && widest(s) > room) s -= 0.5f
+                    s
+                }
+            }
+            Text(
+                text, modifier = Modifier.fillMaxWidth(), color = p.fg, fontSize = fitted.sp, maxLines = lines,
+                lineHeight = (fitted * 1.15f).sp,
+                overflow = TextOverflow.Ellipsis, textAlign = align, fontFamily = family,
+            )
+        }
     }
 }
 
@@ -205,7 +236,7 @@ fun AppTile(
                 Spacer(Modifier.height(6.dp))
                 AppLabel(
                     app.label, labelFont, labelSize,
-                    if (labelLines > 1) Modifier.width(iconSize + 26.dp) else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
+                    if (labelLines > 1) Modifier.fillMaxWidth() else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
                     lines = labelLines,
                 )
             }

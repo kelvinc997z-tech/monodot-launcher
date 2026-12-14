@@ -462,23 +462,37 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             life.addObserver(obs)
             onDispose { life.removeObserver(obs) }
         }
-        LaunchedEffect(wantScreen, atHome, resumed.intValue, prefs.blurStrength) {
-            if (!wantScreen || !atHome) return@LaunchedEffect
-            kotlinx.coroutines.delay(650)
+        // Only a calm home screen is worth a picture: nothing open on top, no finger down, no app opening.
+        val homeCalm = !settingsOpen && !pickerOpen && editing == null && moving == null && pending == null &&
+            !showOnboarding && !accessPrompt && !screenPrompt && BlurState.overlays == 0
+        DisposableEffect(view) {
+            val l = android.view.ViewTreeObserver.OnWindowFocusChangeListener { BlurState.focusAt = android.os.SystemClock.uptimeMillis() }
+            view.viewTreeObserver.addOnWindowFocusChangeListener(l)
+            onDispose { runCatching { view.viewTreeObserver.removeOnWindowFocusChangeListener(l) } }
+        }
+        fun calmNow(): Boolean {
+            val now = android.os.SystemClock.uptimeMillis()
+            return drawer.value < 0.001f && view.hasWindowFocus() && !BlurState.touching &&
+                now - BlurState.touchedAt > 700 && now - BlurState.focusAt > 700 &&
+                life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        LaunchedEffect(wantScreen, atHome, resumed.intValue, prefs.blurStrength, homeCalm) {
+            if (!wantScreen || !atHome || !homeCalm) return@LaunchedEffect
+            kotlinx.coroutines.delay(700)
             while (true) {
-                if (drawer.value < 0.001f && view.hasWindowFocus() && life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                if (calmNow()) {
                     val shot = kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { c ->
                         LockService.capture { b -> if (c.isActive) c.resumeWith(Result.success(b)) else b?.recycle() }
                     }
-                    // Keep it only if the drawer stayed shut while it was taken.
-                    if (shot != null && drawer.value < 0.001f) {
+                    // Keep it only if the home screen stayed calm while it was taken.
+                    if (shot != null && calmNow()) {
                         val strength = prefs.blurStrength
                         screenBlur = withContext(kotlinx.coroutines.Dispatchers.Default) {
                             runCatching { blurScreenPicture(shot, strength) }.getOrNull().also { shot.recycle() }
                         } ?: screenBlur
                     } else shot?.recycle()
                 }
-                kotlinx.coroutines.delay(2500)
+                kotlinx.coroutines.delay(3000)
             }
         }
         val haveScreen = wantScreen && screenBlur != null
@@ -556,12 +570,35 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         homeScroll.reset()
-                        // Tell the wallpaper where you touched, so animated wallpapers can answer it.
-                        val c = homeCoords[0]
-                        val token = view.windowToken
-                        if (c != null && c.isAttached && token != null) {
-                            val at = c.localToWindow(down.position)
-                            runCatching { wallpaperManager.sendWallpaperCommand(token, WallpaperManager.COMMAND_TAP, at.x.toInt(), at.y.toInt(), 0, null) }
+                        BlurState.touching = true
+                        BlurState.touchedAt = android.os.SystemClock.uptimeMillis()
+                        // Tell the wallpaper where your finger is, so Monodot's wallpapers can answer it.
+                        fun send(cmd: String, pos: androidx.compose.ui.geometry.Offset) {
+                            val c = homeCoords[0]
+                            val token = view.windowToken
+                            if (c != null && c.isAttached && token != null) {
+                                val at = c.localToWindow(pos)
+                                runCatching { wallpaperManager.sendWallpaperCommand(token, cmd, at.x.toInt(), at.y.toInt(), 0, null) }
+                            }
+                        }
+                        send(WallpaperManager.COMMAND_TAP, down.position)
+                        send(com.monodot.launcher.system.LiveDots.CMD_DOWN, down.position)
+                        var lifted = false
+                        var lastPos = down.position
+                        try {
+                            var last = 0L
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                lastPos = ch.position
+                                if (!ch.pressed) { send(com.monodot.launcher.system.LiveDots.CMD_UP, ch.position); lifted = true; break }
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (now - last >= 12) { last = now; send(com.monodot.launcher.system.LiveDots.CMD_MOVE, ch.position) }
+                            }
+                        } finally {
+                            if (!lifted) send(com.monodot.launcher.system.LiveDots.CMD_UP, lastPos)
+                            BlurState.touching = false
+                            BlurState.touchedAt = android.os.SystemClock.uptimeMillis()
                         }
                     }
                 }

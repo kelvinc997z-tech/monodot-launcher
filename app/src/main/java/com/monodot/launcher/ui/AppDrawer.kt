@@ -229,7 +229,7 @@ fun AppDrawer(
                     items(results, key = { it.key }, contentType = { "app" }) { app ->
                         AppTile(
                             app = app, iconSize = (56 * prefs.iconScale).dp, style = prefs.iconStyle, shape = prefs.iconShape,
-                            showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
+                            showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.drawerLabelSize,
                             labelLines = 2,
                             onOpen = { v, r -> launch(app, v, r) },
                         ) { close -> menu(app, close) }
@@ -255,7 +255,7 @@ fun AppDrawer(
                             ) {
                                 AppIcon(app, prefs.iconStyle, prefs.iconShape, (40 * prefs.iconScale).dp)
                                 Spacer(Modifier.width(16.dp))
-                                AppLabel(app.label, prefs.labelFont, prefs.labelSize + 4f, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Start)
+                                AppLabel(app.label, prefs.labelFont, prefs.drawerLabelSize + 4f, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Start)
                             }
                             MonoMenu(menuOpen, { menuOpen = false }) { menu(app) { menuOpen = false } }
                         }

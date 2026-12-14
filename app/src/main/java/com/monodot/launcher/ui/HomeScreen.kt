@@ -240,6 +240,7 @@ fun HomeScreen(
             options.animateTo(if (optionsOpen) 1f else 0f, spring(0.9f, 700f))
         }
         LaunchedEffect(movingId) { if (movingId != null) optionsOpen = false }
+        CoversHome(optionsOpen || movingId != null)
 
         // ---- moving state ----
         val moving = placed.firstOrNull { it.item.id == movingId }
@@ -609,6 +610,7 @@ private fun PlacedItem(
     val gap = 6.dp
     val item = pl.item
     var menu by remember { mutableStateOf(false) }
+    CoversHome(menu)
     // The gesture outlives recompositions, so it always reads the newest callbacks through these.
     val holdStart by rememberUpdatedState(onHoldStart)
     val holdDrag by rememberUpdatedState(onHoldDrag)

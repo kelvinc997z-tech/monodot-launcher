@@ -78,6 +78,7 @@ class Prefs(context: Context) {
     var drawerLayout by enumPref("drawer_layout", DrawerLayout.GRID)
     var drawerColumns by intPref("drawer_cols", 4)
     var drawerLabels by boolPref("drawer_labels", true)
+    var drawerLabelSize by floatPref("drawer_label_size", 12f)
     var drawerSearchBottom by boolPref("drawer_search_bottom", false)
     var drawerSearch by boolPref("drawer_search", true)
     // The Monodot wallpaper last set on the home screen: name|accent|the phone's wallpaper id at the time.

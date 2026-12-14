@@ -255,6 +255,9 @@ fun SettingsScreen(
                 ChoiceRow("Columns", (3..6).map { it to "$it" }, prefs.drawerColumns) { prefs.drawerColumns = it }
             }
             item { SwitchRow("Labels in drawer", prefs.drawerLabels) { prefs.drawerLabels = it } }
+            if (prefs.drawerLabels) item {
+                SliderRow("Text size", prefs.drawerLabelSize, 9f..18f, steps = 8, valueText = "${prefs.drawerLabelSize.roundToInt()}") { prefs.drawerLabelSize = it }
+            }
             item { SwitchRow("Search bar", prefs.drawerSearch, "Hide it for a cleaner drawer. Swiping up to search still works.") { prefs.drawerSearch = it } }
             if (prefs.drawerSearch) item { SwitchRow("Search bar at the bottom", prefs.drawerSearchBottom) { prefs.drawerSearchBottom = it } }
             item { SwitchRow("Open keyboard with the drawer", prefs.drawerAutoKeyboard) { prefs.drawerAutoKeyboard = it } }
@@ -340,7 +343,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.5", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.6", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -479,7 +482,7 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
 
     Column {
         Text(
-            "Wallpapers made for Monodot, using your accent colour. Tap one to preview it, and switch on Animated for dots that ripple when you tap.",
+            "Wallpapers made for Monodot, using your accent colour. Tap one to preview it, and switch on Animated to push, drag and flick its shapes with your finger.",
             color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
         )
         StockWallpaper.entries.chunked(3).forEach { row ->

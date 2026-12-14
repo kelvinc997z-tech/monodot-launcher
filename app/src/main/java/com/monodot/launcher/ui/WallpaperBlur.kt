@@ -47,6 +47,15 @@ import kotlin.math.roundToInt
 enum class BlurSource { NONE, MONODOT, PHONE, PICKED, PREVIEW, COLOURS, SCREEN }
 
 object BlurState {
+    /** Menus, sheets and pick-ups showing over the home screen right now; the blur waits while any is up. */
+    var overlays by mutableIntStateOf(0)
+
+    /** True while a finger is on the home screen, and when it last lifted or landed (uptime ms). */
+    @Volatile var touching = false
+    @Volatile var touchedAt = 0L
+
+    /** When the window last gained or lost focus (uptime ms): the notification shade, dialogs and so on. */
+    @Volatile var focusAt = 0L
     var source by mutableStateOf(BlurSource.NONE)
 
     /** True while the phone's own window blur does the work, because our copy can't show the real picture. */
@@ -339,5 +348,14 @@ fun rememberWallpaperAccessRequest(): () -> Unit {
                 else -> ask.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
             }
         }
+    }
+}
+
+/** Marks something as covering the home screen while [active], so the blur doesn't take a picture of it. */
+@Composable
+fun CoversHome(active: Boolean) {
+    if (active) DisposableEffect(Unit) {
+        BlurState.overlays++
+        onDispose { BlurState.overlays-- }
     }
 }

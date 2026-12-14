@@ -108,6 +108,11 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
     companion object {
         const val LIFE = 1800f
 
+        /** Messages the launcher sends while a finger is on the home screen. */
+        const val CMD_DOWN = "monodot.down"
+        const val CMD_MOVE = "monodot.move"
+        const val CMD_UP = "monodot.up"
+
         const val PREF_BASE = "live_base"          // "stock" or "picture"
         const val PREF_STOCK = "live_stock"        // a StockWallpaper name
         const val PREF_ACCENT = "live_accent"      // ARGB
@@ -171,7 +176,7 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
     }
 }
 
-/** Monodot's live wallpaper: a Monodot design or your photo, with dots that answer every tap. */
+/** Monodot's live wallpaper: a Monodot design whose shapes you can push and fling, or your photo with dots that answer taps. */
 class MonodotLiveWallpaper : WallpaperService() {
     override fun onCreateEngine(): Engine = DotsEngine()
 
@@ -189,13 +194,31 @@ class MonodotLiveWallpaper : WallpaperService() {
         private var width = 0
         private var height = 0
         private var generation = 0
+        private val touch = WallTouch()
+        // The same finger can reach us twice: straight from the screen and as the launcher's messages.
+        // The first one to start a gesture owns it until it lifts.
+        private var owner = 0 // 0 none, 1 screen, 2 launcher
+        private var ownerSeen = 0L
+
+        private fun feed(from: Int, kind: Int, x: Float, y: Float) {
+            val now = SystemClock.uptimeMillis()
+            if (owner != 0 && now - ownerSeen > 1500) owner = 0
+            when (kind) {
+                0 -> { if (owner != 0 && owner != from) return; owner = from; touch.touchDown(x, y) }
+                1 -> { if (owner != from) return; touch.touchMove(x, y) }
+                else -> { if (owner != from) return; owner = 0; touch.touchUp(x, y) }
+            }
+            ownerSeen = now
+            if (shown && kind == 0) { handler.removeCallbacks(frame); handler.post(frame) }
+        }
 
         private val frame = object : Runnable {
             override fun run() {
                 drawFrame()
                 if (shown) {
                     val now = SystemClock.uptimeMillis()
-                    handler.postDelayed(this, if (dots?.busy(now) == true) 16L else if (design != null) 33L else 40L)
+                    val fast = dots?.busy(now) == true || (design != null && touch.busy())
+                    handler.postDelayed(this, if (fast) 16L else if (design != null) 33L else 40L)
                 }
             }
         }
@@ -235,12 +258,26 @@ class MonodotLiveWallpaper : WallpaperService() {
         }
 
         override fun onTouchEvent(event: MotionEvent) {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) dots?.tap(event.x, event.y)
+            if (design == null) {
+                // A photo keeps its dots that light up where you tap.
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) dots?.tap(event.x, event.y)
+                return
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> feed(1, 0, event.x, event.y)
+                MotionEvent.ACTION_MOVE -> feed(1, 1, event.x, event.y)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> feed(1, 2, event.x, event.y)
+            }
         }
 
         override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: android.os.Bundle?, resultRequested: Boolean): android.os.Bundle? {
-            if (action == WallpaperManager.COMMAND_TAP || action == WallpaperManager.COMMAND_SECONDARY_TAP) {
-                dots?.tap(x.toFloat(), y.toFloat())
+            val fx = x.toFloat(); val fy = y.toFloat()
+            if (design != null) when (action) {
+                CMD_DOWN -> feed(2, 0, fx, fy)
+                CMD_MOVE -> feed(2, 1, fx, fy)
+                CMD_UP -> feed(2, 2, fx, fy)
+            } else if (action == WallpaperManager.COMMAND_TAP || action == WallpaperManager.COMMAND_SECONDARY_TAP) {
+                dots?.tap(fx, fy)
                 if (shown) { handler.removeCallbacks(frame); handler.post(frame) }
             }
             return null
@@ -273,6 +310,8 @@ class MonodotLiveWallpaper : WallpaperService() {
                     designAccent = accent
                     grainLayer = grain
                     dots = LiveDots(w, h, ink, accent)
+                    touch.reset(w, h)
+                    owner = 0
                     old?.recycle()
                     oldGrain?.recycle()
                     drawFrame()
@@ -288,9 +327,9 @@ class MonodotLiveWallpaper : WallpaperService() {
                 val now = SystemClock.uptimeMillis()
                 val wp = design
                 if (wp != null) {
-                    wp.paint(c, width, height, designAccent, ((now - bornAt) % 7_200_000L) / 1000f, withGrain = false)
+                    touch.step(width, height)
+                    wp.paint(c, width, height, designAccent, ((now - bornAt) % 7_200_000L) / 1000f, withGrain = false, touch = touch)
                     grainLayer?.let { c.drawBitmap(it, 0f, 0f, null) }
-                    d.draw(c, now, null, 0, breathe = false)
                 } else {
                     d.draw(c, now, base, plain)
                 }

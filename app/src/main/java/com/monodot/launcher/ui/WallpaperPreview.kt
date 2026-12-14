@@ -96,7 +96,7 @@ fun WallpaperPreview(
     var withHome by remember { mutableStateOf(true) }
     var choosing by remember { mutableStateOf(false) }
     var animated by remember { mutableStateOf(false) }
-    val liveRef = remember { arrayOfNulls<com.monodot.launcher.system.LiveDots>(1) }
+    val liveRef = remember { arrayOfNulls<com.monodot.launcher.system.WallTouch>(1) }
     // Full-size renders, made at half the screen resolution: sharp enough to judge and quick to draw.
     val big = remember { mutableStateMapOf<StockWallpaper, ImageBitmap>() }
     val (sw, sh) = remember { StockWallpaper.screenSize(context) }
@@ -119,11 +119,29 @@ fun WallpaperPreview(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                // Watches touches without taking them, so swiping between wallpapers still works.
+                // Watches touches without taking them, so swiping between wallpapers still works,
+                // except when you grab one of the shapes: then the finger is the shape's.
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        liveRef[0]?.tap(down.position.x, down.position.y)
+                        val t = liveRef[0] ?: return@awaitEachGesture
+                        val grab = t.hits(down.position.x, down.position.y)
+                        t.touchDown(down.position.x, down.position.y)
+                        if (grab) down.consume()
+                        var last = down.position
+                        var lifted = false
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                last = ch.position
+                                if (!ch.pressed) { t.touchUp(last.x, last.y); lifted = true; break }
+                                t.touchMove(last.x, last.y)
+                                if (grab) ch.consume()
+                            }
+                        } finally {
+                            if (!lifted) t.touchUp(last.x, last.y)
+                        }
                     }
                 },
         ) {
@@ -131,30 +149,29 @@ fun WallpaperPreview(
                 val wp = all[page]
                 val img = big[wp] ?: WallpaperThumbs.get(wp, accent)
                 if (animated && page == pager.currentPage) {
-                    // The design itself moves, drawn fresh each frame, with taps sending out a ripple.
-                    val ink = if (wp.light) android.graphics.Color.rgb(20, 20, 20) else android.graphics.Color.rgb(235, 235, 235)
+                    // The design itself moves, drawn fresh each frame, and its shapes answer your finger.
                     var tick by remember { mutableLongStateOf(0L) }
                     val start = remember { SystemClock.uptimeMillis() }
                     LaunchedEffect(Unit) { while (true) withFrameMillis { tick = it } }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val wPx = constraints.maxWidth
                         val hPx = constraints.maxHeight
-                        val dots = remember(wPx, hPx, ink, accent) { com.monodot.launcher.system.LiveDots(wPx, hPx, ink, accent) }
+                        val touch = remember(wPx, hPx) { com.monodot.launcher.system.WallTouch().also { it.reset(wPx, hPx) } }
                         val grain = remember(wp, wPx, hPx) {
                             val probe = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
                             val spec = runCatching { wp.paint(android.graphics.Canvas(probe), 8, 8, accent, 0f, withGrain = false) }.getOrNull()
                             probe.recycle()
                             spec?.let { runCatching { StockWallpaper.grainLayer(wPx, hPx, it) }.getOrNull() }
                         }
-                        SideEffect { liveRef[0] = dots }
+                        SideEffect { liveRef[0] = touch }
                         Canvas(Modifier.fillMaxSize()) {
                             @Suppress("UNUSED_EXPRESSION") tick
                             drawIntoCanvas {
                                 val nc = it.nativeCanvas
                                 val now = SystemClock.uptimeMillis()
-                                wp.paint(nc, wPx, hPx, accent, (now - start) / 1000f, withGrain = false)
+                                touch.step(wPx, hPx)
+                                wp.paint(nc, wPx, hPx, accent, (now - start) / 1000f, withGrain = false, touch = touch)
                                 grain?.let { gl -> nc.drawBitmap(gl, 0f, 0f, null) }
-                                dots.draw(nc, now, null, 0, breathe = false)
                             }
                         }
                     }
@@ -228,7 +245,7 @@ fun WallpaperPreview(
                         .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(if (animated) "Animated: tap to try it" else "Animated", color = p.fg, fontSize = 14.sp)
+                    Text(if (animated) "Animated: touch the shapes" else "Animated", color = p.fg, fontSize = 14.sp)
                     Spacer(Modifier.size(8.dp))
                     MiniSwitch(animated)
                 }
