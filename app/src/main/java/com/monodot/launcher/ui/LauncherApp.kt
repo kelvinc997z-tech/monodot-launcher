@@ -568,6 +568,12 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         Box(Modifier.fillMaxSize().background(scrim))
         // No stretch effect on home: a leftover stretch would soak up the start of the next swipe.
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+        val homeInk = when (prefs.homeText) {
+            com.monodot.launcher.data.BarIcons.WHITE -> androidx.compose.ui.graphics.Color.White
+            com.monodot.launcher.data.BarIcons.BLACK -> androidx.compose.ui.graphics.Color(0xFF111111)
+            else -> null
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides homeInk) {
         HomeScreen(
             appDrag = appDrag,
             vm = vm,
@@ -637,6 +643,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     scaleX = s; scaleY = s
                 },
         )
+        }
         }
 
         if (drawerReady || drawerShown) {

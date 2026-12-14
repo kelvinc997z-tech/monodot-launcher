@@ -131,6 +131,8 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, onC
     val apps = item.apps.orEmpty().mapNotNull { vm.appsByKey[it] }
     CoversHome(true)
     BackHandler { onClose() }
+    // The open folder sits on a card, so its names follow the theme, whatever colour home names use.
+    androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides null) {
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, spring(0.75f, Spring.StiffnessMediumLow)) }
     Box(
@@ -188,6 +190,7 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, onC
                 }
             }
         }
+    }
     }
 }
 

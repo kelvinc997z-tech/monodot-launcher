@@ -220,6 +220,7 @@ fun SettingsScreen(
                 }
                 SettingsTab.HOME -> {
                         item { SwitchRow("App and folder names", prefs.homeLabels, "Shows the name under each app and folder on the home screen") { prefs.homeLabels = it } }
+                        if (prefs.homeLabels) item { ChoiceRow("Name colour", BarIcons.entries.map { it to it.label }, prefs.homeText, "Auto follows the theme. The drawer has its own setting.") { prefs.homeText = it } }
                         item { ChoiceRow("Grid columns", (3..6).map { it to "$it" }, prefs.homeColumns) { prefs.homeColumns = it } }
             item { SectionTitle("Widgets") }
             item { ActionRow("Add widget", "Clock, weather, torch, search bar and Android widgets") { onAddWidget() } }

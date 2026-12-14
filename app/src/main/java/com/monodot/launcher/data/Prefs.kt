@@ -49,6 +49,8 @@ class Prefs(context: Context) {
     var barIcons by enumPref("bar_icons", BarIcons.AUTO)
     /** Colour of app names in the drawer. */
     var drawerText by enumPref("drawer_text", BarIcons.AUTO)
+    /** Colour of app and folder names on the home screen, set apart from the drawer's. */
+    var homeText by enumPref("home_text", BarIcons.AUTO)
     var hideMatchingStatusIcons by boolPref("hide_matching_icons", true)
     var timeFormat by enumPref("time_format", TimeFormat.SYSTEM)
     /** How solid the app drawer and settings are (1 = solid). */
