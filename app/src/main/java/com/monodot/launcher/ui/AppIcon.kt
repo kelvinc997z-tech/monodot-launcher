@@ -158,15 +158,21 @@ fun AppTile(
     onOpen: (View, Rect) -> Unit,
     labelLines: Int = 1,
     modifier: Modifier = Modifier,
+    // On the home screen the hold is handled outside the tile (pick up, then menu), so the tile only taps.
+    longPress: Boolean = true,
+    menuOpen: Boolean? = null,
+    onMenuDismiss: () -> Unit = {},
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val view = LocalView.current
     val haptics = LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    var menuOpen by remember { mutableStateOf(false) }
+    var ownMenu by remember { mutableStateOf(false) }
+    val menuShown = menuOpen ?: ownMenu
+    val closeMenu = { if (menuOpen != null) onMenuDismiss() else ownMenu = false }
     val scale = animateFloatAsState(
-        if (pressed || menuOpen) 0.86f else 1f,
+        if (pressed || menuShown) 0.86f else 1f,
         spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "press",
     )
@@ -180,10 +186,10 @@ fun AppTile(
                     interactionSource = source,
                     indication = null,
                     onClick = { onOpen(view, bounds().toScreen(view)) },
-                    onLongClick = {
+                    onLongClick = if (!longPress) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuOpen = true
-                    },
+                        ownMenu = true
+                    }),
                 )
                 .padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -204,7 +210,7 @@ fun AppTile(
                 )
             }
         }
-        MonoMenu(menuOpen, { menuOpen = false }) { menu { menuOpen = false } }
+        MonoMenu(menuShown, closeMenu) { menu { closeMenu() } }
     }
 }
 

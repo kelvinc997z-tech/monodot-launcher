@@ -35,7 +35,7 @@ class MonoWidgetView(context: Context) : AppWidgetHostView(context) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x; downY = ev.y; longPressed = false
                 removeCallbacks(trigger)
-                postDelayed(trigger, ViewConfiguration.getLongPressTimeout().toLong())
+                if (onLongPress != null) postDelayed(trigger, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> if (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop) removeCallbacks(trigger)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(trigger)

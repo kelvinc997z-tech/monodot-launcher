@@ -135,7 +135,7 @@ fun WidgetFrame(
     h: Int,
     cards: Boolean,
     onClick: (() -> Unit)?,
-    onLongPress: () -> Unit,
+    onLongPress: (() -> Unit)?,
     modifier: Modifier = Modifier,
     fill: Color? = null,
     content: @Composable BoxScope.() -> Unit,
@@ -164,9 +164,11 @@ fun WidgetFrame(
                 interactionSource = source,
                 indication = null,
                 onClick = { onClick?.invoke() },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongPress()
+                onLongClick = onLongPress?.let { act ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        act()
+                    }
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -217,7 +219,7 @@ fun BuiltinWidget(
     w: Int,
     h: Int,
     vm: LauncherViewModel,
-    onLongPress: () -> Unit,
+    onLongPress: (() -> Unit)?,
     onOpenOptions: () -> Unit,
     onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,

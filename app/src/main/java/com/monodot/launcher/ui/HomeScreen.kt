@@ -72,6 +72,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
+import android.os.SystemClock
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -109,6 +110,71 @@ private fun Modifier.blockTouches(enabled: Boolean, onTap: () -> Unit): Modifier
             onTap()
         }
     }
+
+/**
+ * Hold an item for a moment to pick it up and drag it straight away. Keep holding still and its menu opens;
+ * moving after that closes the menu and carries on the drag. Taps and swipes pass through untouched.
+ */
+private fun Modifier.holdToMove(
+    enabled: Boolean,
+    onPickUp: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onMenu: () -> Unit,
+    onMenuClose: () -> Unit,
+    onRelease: (moved: Boolean) -> Unit,
+): Modifier = if (!enabled) this else this.pointerInput(Unit) {
+    val pickUpMs = (viewConfiguration.longPressTimeoutMillis * 3 / 5).coerceIn(220L, 320L)
+    val menuMs = 520L
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val id = down.id
+        var anchor = down.position
+        // Stage one: watch, without taking the touch away from the tap underneath.
+        val gaveUp = withTimeoutOrNull(pickUpMs) {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == id } ?: break
+                if (!c.pressed || c.isConsumed) break
+                anchor = c.position
+                if ((c.position - down.position).getDistance() > slop) break
+            }
+        }
+        if (gaveUp != null) return@awaitEachGesture
+
+        // Stage two: the item is in your hand.
+        onPickUp()
+        var moved = false
+        var menuOpen = false
+        var released = false
+        val deadline = SystemClock.uptimeMillis() + menuMs
+        try {
+            while (true) {
+                val ev = if (!moved && !menuOpen) {
+                    val left = deadline - SystemClock.uptimeMillis()
+                    if (left <= 0L) null else withTimeoutOrNull(left) { awaitPointerEvent(PointerEventPass.Initial) }
+                } else awaitPointerEvent(PointerEventPass.Initial)
+                if (ev == null) { menuOpen = true; onMenu(); continue }
+                val c = ev.changes.firstOrNull { it.id == id }
+                if (c == null || !c.pressed) { ev.changes.forEach { it.consume() }; break }
+                val pos = c.position
+                val prev = c.previousPosition
+                ev.changes.forEach { it.consume() }
+                if (!moved) {
+                    if ((pos - anchor).getDistance() > slop) {
+                        moved = true
+                        if (menuOpen) { menuOpen = false; onMenuClose() }
+                        onDrag(pos - anchor)
+                    }
+                } else onDrag(pos - prev)
+            }
+            released = true
+            onRelease(moved)
+        } finally {
+            if (!released) onRelease(moved)
+        }
+    }
+}
 
 /**
  * The home screen: a free grid where apps (1×1) and widgets (any size) sit wherever you put them.
@@ -177,12 +243,23 @@ fun HomeScreen(
 
         // ---- moving state ----
         val moving = placed.firstOrNull { it.item.id == movingId }
-        val drag = remember(movingId) { Animatable(Offset.Zero, Offset.VectorConverter) }
-        val grow = remember(movingId) { Animatable(Offset.Zero, Offset.VectorConverter) }
-        var dragging by remember(movingId) { mutableStateOf(false) }
-        var resizing by remember(movingId) { mutableStateOf(false) }
+        // Kept across moves (not keyed on the item), so a hold can pick an item up mid-touch without losing the gesture.
+        val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+        val grow = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+        var dragging by remember { mutableStateOf(false) }
+        var resizing by remember { mutableStateOf(false) }
+        // An item that was just dropped and is still gliding into its new cell.
+        var settlingId by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(movingId, moving == null) { if (movingId != null && moving == null) onMovingChange(null) }
         val exitMove by rememberUpdatedState { onMovingChange(null) }
+
+        fun beginMove(id: String, lift: Boolean) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero); grow.snapTo(Offset.Zero) }
+            settlingId = null
+            resizing = false
+            dragging = lift
+            onMovingChange(id)
+        }
 
         fun targetCell(m: Placed): Pair<Int, Int> {
             val c = ((m.col * cellPx + drag.value.x) / cellPx).roundToInt().coerceIn(0, cols - m.w)
@@ -193,6 +270,22 @@ fun HomeScreen(
             val w = ((m.w * cellPx + grow.value.x) / cellPx).roundToInt().coerceIn(1, cols - m.col)
             val h = ((m.h * cellPx + grow.value.y) / cellPx).roundToInt().coerceIn(1, 6)
             return w to h
+        }
+        // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
+        fun dropAt(id: String, thenExit: Boolean) {
+            dragging = false
+            val cur = placedNow.firstOrNull { it.item.id == id }
+            if (thenExit) { settlingId = id; onMovingChange(null) }
+            scope.launch {
+                if (cur != null) {
+                    val (tc, tr) = targetCell(cur)
+                    if (vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
+                        drag.snapTo(drag.value - Offset((tc - cur.col) * cellPx, (tr - cur.row) * cellPx))
+                    }
+                }
+                drag.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow))
+                if (settlingId == id) settlingId = null
+            }
         }
 
         // Where a drop would land. These change only when the target cell changes, not on every pixel of the drag.
@@ -253,14 +346,24 @@ fun HomeScreen(
                                 cell = cell,
                                 rows = gridRows,
                                 enter = { enter.value },
-                                translate = if (isMoving) ({ drag.value }) else ({ Offset.Zero }),
+                                translate = if (isMoving || pl.item.id == settlingId) ({ drag.value }) else ({ Offset.Zero }),
                                 lifted = isMoving && (dragging || resizing),
-                                locked = movingId != null,
+                                locked = movingId != null && !isMoving,
                                 onUnlockTap = { exitMove() },
                                 vm = vm,
                                 onOpenSearch = onOpenSearch,
                                 onEditWidget = onEditWidget,
-                                onMove = { onMovingChange(pl.item.id) },
+                                onMove = { beginMove(pl.item.id, lift = false) },
+                                onHoldStart = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    beginMove(pl.item.id, lift = true)
+                                },
+                                onHoldDrag = { d -> scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + d) } },
+                                onHoldMenu = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                onHoldEnd = { moved ->
+                                    if (moved) dropAt(pl.item.id, thenExit = true)
+                                    else { dragging = false; exitMove() }
+                                },
                             )
                         }
                     }
@@ -302,18 +405,7 @@ fun HomeScreen(
                                 .pointerInput(m.item.id) {
                                     detectDragGestures(
                                         onDragStart = { dragging = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                                        onDragEnd = {
-                                            val cur = placedNow.firstOrNull { it.item.id == m.item.id } ?: m
-                                            val (tc, tr) = targetCell(cur)
-                                            dragging = false
-                                            scope.launch {
-                                                if (vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
-                                                    val delta = Offset((tc - cur.col) * cellPx, (tr - cur.row) * cellPx)
-                                                    drag.snapTo(drag.value - delta)
-                                                }
-                                                drag.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow))
-                                            }
-                                        },
+                                        onDragEnd = { dropAt(m.item.id, thenExit = false) },
                                         onDragCancel = {
                                             dragging = false
                                             scope.launch { drag.animateTo(Offset.Zero) }
@@ -499,6 +591,10 @@ private fun PlacedItem(
     onOpenSearch: () -> Unit,
     onEditWidget: (HomeItem) -> Unit,
     onMove: () -> Unit,
+    onHoldStart: () -> Unit,
+    onHoldDrag: (Offset) -> Unit,
+    onHoldMenu: () -> Unit,
+    onHoldEnd: (moved: Boolean) -> Unit,
 ) {
     val density = LocalDensity.current
     val offset = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
@@ -507,10 +603,24 @@ private fun PlacedItem(
     val gap = 6.dp
     val item = pl.item
     var menu by remember { mutableStateOf(false) }
+    // The gesture outlives recompositions, so it always reads the newest callbacks through these.
+    val holdStart by rememberUpdatedState(onHoldStart)
+    val holdDrag by rememberUpdatedState(onHoldDrag)
+    val holdMenu by rememberUpdatedState(onHoldMenu)
+    val holdEnd by rememberUpdatedState(onHoldEnd)
     Box(
         Modifier
             .offset { offset }
             .size(cell * pl.w, cell * pl.h)
+            // Read before the item moves with the finger, so drag distances are measured on the screen, not on the item.
+            .holdToMove(
+                enabled = !locked,
+                onPickUp = { holdStart() },
+                onDrag = { holdDrag(it) },
+                onMenu = { menu = true; holdMenu() },
+                onMenuClose = { menu = false },
+                onRelease = { holdEnd(it) },
+            )
             // Animated values are read only here, at draw time, so the screen never rebuilds per frame.
             .graphicsLayer {
                 val local = ((enter() - delay) / (1f - delay)).coerceIn(0f, 1f)
@@ -535,6 +645,9 @@ private fun PlacedItem(
                 app = app, iconSize = iconSize, style = prefs.iconStyle, shape = prefs.iconShape,
                 showLabel = labels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
                 onOpen = { v, r -> vm.launch(app, v, r) },
+                longPress = false,
+                menuOpen = menu,
+                onMenuDismiss = { menu = false },
             ) { close ->
                 MenuItem("Move") { close(); onMove() }
                 MenuItem("App info") { close(); vm.openAppInfo(app) }
@@ -543,11 +656,11 @@ private fun PlacedItem(
             }
         } else {
             if (item.widget == WidgetType.ANDROID) {
-                AndroidWidget(item, vm, cell * pl.w - gap * 2, cell * pl.h - gap * 2) { menu = true }
+                AndroidWidget(item, vm, cell * pl.w - gap * 2, cell * pl.h - gap * 2)
             } else {
                 BuiltinWidget(
                     item, pl.w, pl.h, vm,
-                    onLongPress = { menu = true },
+                    onLongPress = null,
                     onOpenOptions = { onEditWidget(item) },
                     onOpenSearch = onOpenSearch,
                     modifier = Modifier.fillMaxSize(),
@@ -566,10 +679,10 @@ private fun PlacedItem(
 
 /** An Android app widget placed on the home screen. */
 @Composable
-private fun AndroidWidget(item: HomeItem, vm: LauncherViewModel, width: Dp, height: Dp, onLongPress: () -> Unit) {
+private fun AndroidWidget(item: HomeItem, vm: LauncherViewModel, width: Dp, height: Dp) {
     val info = remember(item.appWidgetId) { runCatching { vm.widgetManager.getAppWidgetInfo(item.appWidgetId) }.getOrNull() }
     if (info == null) {
-        WidgetFrame(item, item.w, item.h, true, onClick = null, onLongPress = onLongPress, modifier = Modifier.fillMaxSize()) {
+        WidgetFrame(item, item.w, item.h, true, onClick = null, onLongPress = null, modifier = Modifier.fillMaxSize()) {
             Text("Widget unavailable", color = LocalPalette.current.fg3, fontSize = 12.sp)
         }
         return
@@ -581,7 +694,7 @@ private fun AndroidWidget(item: HomeItem, vm: LauncherViewModel, width: Dp, heig
             }
         },
         update = { v ->
-            (v as? MonoWidgetView)?.onLongPress = onLongPress
+            (v as? MonoWidgetView)?.onLongPress = null
             @Suppress("DEPRECATION")
             runCatching {
                 (v as? MonoWidgetView)?.updateAppWidgetSize(
