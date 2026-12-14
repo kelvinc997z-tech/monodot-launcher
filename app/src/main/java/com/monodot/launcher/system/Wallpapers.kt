@@ -20,6 +20,9 @@ import kotlin.random.Random
 
 /** Monodot's own wallpapers, drawn as dot patterns at the phone's screen size. */
 enum class StockWallpaper(val label: String, val light: Boolean = false) {
+    STACK("Stack", light = true),
+    TOTEM("Totem"),
+    DRIFT("Drift", light = true),
     GLOW("Glow"),
     MONOLITH("Monolith"),
     ARCS("Arcs"),
@@ -68,6 +71,52 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
         }
 
         when (this) {
+            STACK, TOTEM -> {
+                val dark = this == TOTEM
+                c.drawColor(if (dark) Color.rgb(10, 10, 10) else Color.rgb(176, 176, 174))
+                val solid = if (dark) Color.rgb(214, 214, 210) else Color.rgb(58, 58, 58)
+                val soft = if (dark) Color.rgb(150, 150, 146) else Color.rgb(112, 112, 110)
+                val u = w * 0.3f
+                val cx = w * (if (dark) 0.54f else 0.47f)
+                val top = h * 0.17f
+                // A soft-edged block that fades in from the top.
+                shape(c, Shp.RECT, cx - 0.62f * u, top, cx + 0.5f * u, top + 0.42f * u, 0f, top, 0f, top + 0.42f * u, transparent(solid), solid, blur = u * 0.05f)
+                // A solid disc.
+                val dy = top + 0.42f * u + 0.52f * u
+                shape(c, Shp.CIRCLE, cx - 0.52f * u, dy - 0.52f * u, cx + 0.52f * u, dy + 0.52f * u, 0f, 0f, 0f, 0f, solid, solid)
+                // A half disc that fades out to the side.
+                shape(c, Shp.HALF_RIGHT, cx, dy - 0.1f * u, cx + 0.6f * u, dy + 1.1f * u, cx, 0f, cx + 0.6f * u, 0f, soft, transparent(soft))
+                // A tall pill that fades out at the bottom.
+                val pt = dy + 0.62f * u
+                shape(c, Shp.PILL, cx - 0.47f * u, pt, cx + 0.47f * u, pt + 2.0f * u, 0f, pt, 0f, pt + 2.0f * u, soft, transparent(soft))
+                // A pale disc tucked against the pill.
+                shape(c, Shp.CIRCLE, cx - 0.62f * u, pt + 0.75f * u, cx + 0.06f * u, pt + 1.43f * u, cx - 0.62f * u, 0f, cx + 0.06f * u, 0f,
+                    if (dark) Color.rgb(70, 70, 68) else Color.rgb(205, 205, 203), transparent(if (dark) Color.rgb(70, 70, 68) else Color.rgb(205, 205, 203)))
+                hair(c, cx, top - 0.1f * u, u * 0.36f, if (dark) Color.argb(110, 255, 255, 255) else Color.argb(110, 0, 0, 0), w)
+                hair(c, cx, pt, u * 0.3f, if (dark) Color.argb(90, 255, 255, 255) else Color.argb(90, 0, 0, 0), w)
+                hair(c, cx, pt + 1.1f * u, u * 0.3f, if (dark) Color.argb(90, 255, 255, 255) else Color.argb(90, 0, 0, 0), w)
+                dot(cx + 0.62f * u, pt + 1.7f * u, w * 0.012f, accent)
+                grain(c, w, h, 0.13f)
+            }
+            DRIFT -> {
+                vertical(c, w, h, Color.rgb(214, 213, 209), Color.rgb(170, 170, 167))
+                val u = w * 0.3f
+                val dark = Color.rgb(44, 44, 44)
+                val mid = Color.rgb(120, 120, 118)
+                // Large disc top right, fading downwards.
+                shape(c, Shp.CIRCLE, w * 0.42f, h * 0.08f, w * 1.12f, h * 0.08f + w * 0.7f, 0f, h * 0.08f, 0f, h * 0.08f + w * 0.7f, dark, transparent(dark))
+                // A horizontal pill across the middle, fading to the left.
+                val py = h * 0.47f
+                shape(c, Shp.PILL, w * 0.08f, py, w * 0.82f, py + 0.5f * u, w * 0.82f, 0f, w * 0.08f, 0f, mid, transparent(mid))
+                // A blurred square low on the left.
+                shape(c, Shp.RECT, w * 0.14f, h * 0.66f, w * 0.14f + 0.9f * u, h * 0.66f + 0.9f * u, 0f, 0f, 0f, 0f, dark, dark, blur = u * 0.12f)
+                // A quarter disc in the accent colour.
+                shape(c, Shp.HALF_RIGHT, w * 0.56f, h * 0.7f, w * 0.56f + 0.6f * u, h * 0.7f + 1.2f * u, 0f, 0f, 0f, 0f, accent, accent)
+                hair(c, w * 0.77f, h * 0.08f + w * 0.35f, u * 0.32f, Color.argb(110, 255, 255, 255), w)
+                hair(c, w * 0.45f, py + 0.25f * u, u * 0.28f, Color.argb(100, 0, 0, 0), w)
+                hair(c, w * 0.14f + 0.45f * u, h * 0.66f + 0.45f * u, u * 0.3f, Color.argb(120, 255, 255, 255), w)
+                grain(c, w, h, 0.12f)
+            }
             GLOW -> {
                 c.drawColor(Color.rgb(4, 4, 4))
                 softGlow(c, w * 0.15f, h * 0.88f, w * 1.1f, accent, 0.55f)
@@ -265,7 +314,39 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
         return bmp
     }
 
+    private enum class Shp { RECT, CIRCLE, PILL, HALF_RIGHT }
+
     companion object {
+        private fun transparent(color: Int) = Color.argb(0, Color.red(color), Color.green(color), Color.blue(color))
+
+        /** Fills a shape with a straight fade from (gx0,gy0) in [c0] to (gx1,gy1) in [c1]; no fade when both points match. */
+        private fun shape(
+            c: Canvas, kind: Shp, l: Float, t: Float, r: Float, b: Float,
+            gx0: Float, gy0: Float, gx1: Float, gy1: Float, c0: Int, c1: Int, blur: Float = 0f,
+        ) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            if (gx0 == gx1 && gy0 == gy1) p.color = c0
+            else p.shader = android.graphics.LinearGradient(gx0, gy0, gx1, gy1, c0, c1, android.graphics.Shader.TileMode.CLAMP)
+            if (blur > 0f) p.maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            val rect = android.graphics.RectF(l, t, r, b)
+            when (kind) {
+                Shp.RECT -> c.drawRect(rect, p)
+                Shp.CIRCLE -> c.drawOval(rect, p)
+                Shp.PILL -> { val rr = min(r - l, b - t) / 2f; c.drawRoundRect(rect, rr, rr, p) }
+                // The right half of a disc whose flat edge sits at [l].
+                Shp.HALF_RIGHT -> c.drawArc(android.graphics.RectF(l - (r - l), t, r, b), -90f, 180f, true, p)
+            }
+        }
+
+        /** A thin crosshair. */
+        private fun hair(c: Canvas, x: Float, y: Float, len: Float, color: Int, w: Int) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = color
+            p.strokeWidth = (w / 540f).coerceAtLeast(1f)
+            c.drawLine(x - len / 2f, y, x + len / 2f, y, p)
+            c.drawLine(x, y - len / 2f, x, y + len / 2f, p)
+        }
+
         /** A soft round light, like a blurred lamp. */
         private fun softGlow(c: Canvas, x: Float, y: Float, radius: Float, color: Int, strength: Float) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
