@@ -273,9 +273,9 @@ class MonodotLiveWallpaper : WallpaperService() {
         override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: android.os.Bundle?, resultRequested: Boolean): android.os.Bundle? {
             val fx = x.toFloat(); val fy = y.toFloat()
             if (design != null) when (action) {
-                CMD_DOWN -> feed(2, 0, fx, fy)
-                CMD_MOVE -> feed(2, 1, fx, fy)
-                CMD_UP -> feed(2, 2, fx, fy)
+                LiveDots.CMD_DOWN -> feed(2, 0, fx, fy)
+                LiveDots.CMD_MOVE -> feed(2, 1, fx, fy)
+                LiveDots.CMD_UP -> feed(2, 2, fx, fy)
             } else if (action == WallpaperManager.COMMAND_TAP || action == WallpaperManager.COMMAND_SECONDARY_TAP) {
                 dots?.tap(fx, fy)
                 if (shown) { handler.removeCallbacks(frame); handler.post(frame) }
