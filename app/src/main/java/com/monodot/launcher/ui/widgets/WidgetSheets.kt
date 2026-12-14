@@ -96,6 +96,9 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
             }
             if (type != WidgetType.ANDROID) {
                 ChoiceRow("Shape", WidgetShape.entries.map { it to it.label }, live.shape) { set("shape", it.name) }
+            }
+            // The dot picture has no text, so it has no font to pick.
+            if (type != WidgetType.ANDROID && type != WidgetType.PIXEL) {
                 com.monodot.launcher.ui.FontSetting(
                     "Font", com.monodot.launcher.ui.Fonts.oneWidgetChoices,
                     live.opt("font", ""), com.monodot.launcher.ui.Fonts.WIDGET,
@@ -131,14 +134,14 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                     PillButton(if (live.opt("img", "").isBlank()) "Choose a picture or GIF" else "Change picture", Modifier.fillMaxWidth()) {
                         pick.launch("image/*")
                     }
-                    ChoiceRow("Dots", listOf("10" to "Large", "14" to "Medium", "20" to "Fine"), live.opt("dots", "14")) { set("dots", it) }
+                    // Dots across one home screen cell, from big and bold up to 36x36 like the icons.
+                    val dots = (live.opt("dots", "14").toIntOrNull() ?: 14).coerceIn(8, 36)
+                    com.monodot.launcher.ui.SliderRow("Dot detail", dots.toFloat(), 8f..36f, steps = 13, valueText = "$dots×$dots") {
+                        val n = (kotlin.math.round(it / 2f) * 2).toInt().coerceIn(8, 36)
+                        if (n != dots) set("dots", n.toString())
+                    }
                     ChoiceRow("Picture", listOf("stretch" to "Stretch to fit", "crop" to "Crop to fill"), live.opt("fit", "stretch")) { set("fit", it) }
                     ChoiceRow("Colours", listOf("0" to "Picture", "1" to "Mono"), live.opt("mono", "0")) { set("mono", it) }
-                    if (live.opt("mono", "0") == "1") {
-                        SwitchRow("Bring out the subject", live.opt("focus", "0") == "1", "Finds the main shape, draws its outline and fades the background") {
-                            set("focus", if (it) "1" else "0")
-                        }
-                    }
                     SwitchRow("Play GIFs", live.opt("play", "1") == "1") { set("play", if (it) "1" else "0") }
                 }
                 WidgetType.SEARCH -> {
