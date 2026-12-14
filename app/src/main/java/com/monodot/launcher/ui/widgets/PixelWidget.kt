@@ -143,10 +143,21 @@ object PixelArt {
  */
 @Composable
 fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false) {
+    // Fill the whole frame: the grid follows the widget's real width and height, so the picture
+    // reaches the edges with only a thin rim instead of a thick border on one side.
+    BoxWithConstraints(Modifier.fillMaxSize().padding(2.dp)) {
+        val shortPx = min(constraints.maxWidth, constraints.maxHeight).toFloat().coerceAtLeast(1f)
+        val step = shortPx / (min(w, h) * density).coerceAtLeast(4)
+        val cols = (constraints.maxWidth / step).toInt().coerceAtLeast(4)
+        val rows = (constraints.maxHeight / step).toInt().coerceAtLeast(4)
+        PixelGrid(path, cols, rows, mono, play, focus)
+    }
+}
+
+@Composable
+private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: Boolean, focus: Boolean) {
     val p = LocalPalette.current
     val shape = LocalDotShape.current
-    val cols = (w * density).coerceAtLeast(4)
-    val rows = (h * density).coerceAtLeast(4)
     val frames by produceState<DotFrames?>(null, path, cols, rows) {
         value = if (path == null) null else withContext(Dispatchers.Default) { PixelArt.decode(path, cols, rows) }
     }
@@ -170,7 +181,7 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().padding(6.dp)) {
+    run {
         Canvas(Modifier.fillMaxSize()) {
             // Draw at the size the frames were made for. While a new dot size is still being worked out,
             // the old frames stay on screen at their own size instead of being read with the new one.

@@ -3,6 +3,8 @@ package com.monodot.launcher.system
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.monodot.launcher.data.Prefs
 
 /**
