@@ -234,6 +234,7 @@ fun SettingsScreen(
                 }
                 SettingsTab.DRAWER -> {
                         item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
+                        item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText, "Auto follows the theme") { prefs.drawerText = it } }
             item {
                 SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..1f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
                     prefs.menuOpacity = 1f - it
@@ -346,7 +347,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.8", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.8.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }

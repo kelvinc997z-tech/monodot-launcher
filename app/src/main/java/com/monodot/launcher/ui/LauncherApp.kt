@@ -640,6 +640,12 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
 
         if (drawerReady || drawerShown) {
+            val drawerInk = when (prefs.drawerText) {
+                com.monodot.launcher.data.BarIcons.WHITE -> androidx.compose.ui.graphics.Color.White
+                com.monodot.launcher.data.BarIcons.BLACK -> androidx.compose.ui.graphics.Color(0xFF111111)
+                else -> null
+            }
+            androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides drawerInk) {
             AppDrawer(
                 vm = vm,
                 open = drawerShown,
@@ -661,6 +667,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                         alpha = (d * 1.8f).coerceAtMost(1f)
                     },
             )
+            }
         }
 
         // The app you're carrying from the drawer, under your finger.

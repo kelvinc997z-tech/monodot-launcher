@@ -120,7 +120,7 @@ fun AppLabel(
         val dot = if (wide) pitch * 0.72f else pitch
         val rows = remember(text, lines, shrink) { dotLines(DotFont.sanitize(text), (cols / shrink).toInt(), lines) }
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((pitch * 2).dp)) {
-            rows.forEach { DotMatrixText(it, dotPitch = dot.dp, color = p.fg) }
+            rows.forEach { DotMatrixText(it, dotPitch = dot.dp, color = LocalLabelColor.current ?: p.fg) }
         }
     } else {
         val family = font.family()
@@ -145,7 +145,7 @@ fun AppLabel(
                 }
             }
             Text(
-                text, modifier = Modifier.fillMaxWidth(), color = p.fg, fontSize = fitted.sp, maxLines = lines,
+                text, modifier = Modifier.fillMaxWidth(), color = LocalLabelColor.current ?: p.fg, fontSize = fitted.sp, maxLines = lines,
                 lineHeight = (fitted * 1.15f).sp,
                 overflow = TextOverflow.Ellipsis, textAlign = align, fontFamily = family,
             )
@@ -174,6 +174,9 @@ fun CRect.toScreen(view: View): Rect {
     view.getLocationOnScreen(loc)
     return Rect(loc[0] + left.toInt(), loc[1] + top.toInt(), loc[0] + right.toInt(), loc[1] + bottom.toInt())
 }
+
+/** Text colour for app names where it was chosen (the drawer); null follows the theme. */
+val LocalLabelColor = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.graphics.Color?> { null }
 
 /** A tappable app with a long-press menu. */
 @OptIn(ExperimentalFoundationApi::class)

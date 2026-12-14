@@ -296,7 +296,9 @@ fun AppDrawer(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // The name as it will look in the drawer, at the size you pick.
                     Box(Modifier.width(96.dp).height(84.dp), contentAlignment = Alignment.Center) {
-                        AppLabel(app.label, prefs.labelFont, size, Modifier.fillMaxWidth(), lines = 3)
+                        androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides null) {
+                            AppLabel(app.label, prefs.labelFont, size, Modifier.fillMaxWidth(), lines = 3)
+                        }
                     }
                     androidx.compose.material3.Slider(
                         value = size, onValueChange = { size = it }, valueRange = 8f..20f, steps = 23,

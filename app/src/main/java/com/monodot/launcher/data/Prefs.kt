@@ -47,6 +47,8 @@ class Prefs(context: Context) {
     var wallpaperDim by floatPref("wallpaper_dim", 0.35f)
     var hideStatusBarOnHome by boolPref("hide_status_home", false)
     var barIcons by enumPref("bar_icons", BarIcons.AUTO)
+    /** Colour of app names in the drawer. */
+    var drawerText by enumPref("drawer_text", BarIcons.AUTO)
     var hideMatchingStatusIcons by boolPref("hide_matching_icons", true)
     var timeFormat by enumPref("time_format", TimeFormat.SYSTEM)
     /** How solid the app drawer and settings are (1 = solid). */
