@@ -218,8 +218,9 @@ fun AppTile(
                     if (dragOut != null && longPress) Modifier.drawerItemGestures(
                         app, dragOut, source,
                         onTap = { onOpen(view, bounds().toScreen(view)) },
-                        onHeld = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                        onHeld = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); ownMenu = true },
                         onMenu = { ownMenu = true },
+                        onDragOut = { ownMenu = false },
                     ) else Modifier.combinedClickable(
                         interactionSource = source,
                         indication = null,

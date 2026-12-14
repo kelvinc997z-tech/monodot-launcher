@@ -45,7 +45,8 @@ class AppDragState {
 }
 
 /**
- * Tap to open, hold and let go for the menu, hold and move to carry the app out of the drawer.
+ * Tap to open. Hold and the menu opens, as it always did. Move while holding and the menu closes
+ * and the app is carried out of the drawer.
  * Before the hold, moving the finger lets the list scroll as usual.
  */
 fun Modifier.drawerItemGestures(
@@ -55,6 +56,7 @@ fun Modifier.drawerItemGestures(
     onTap: () -> Unit,
     onHeld: () -> Unit,
     onMenu: () -> Unit,
+    onDragOut: () -> Unit = {},
 ): Modifier {
     val coords = arrayOfNulls<LayoutCoordinates>(1)
     return this
@@ -95,6 +97,7 @@ fun Modifier.drawerItemGestures(
                         if (!dragging && (ch.position - down.position).getDistance() > slop * 1.5f) {
                             dragging = true
                             interaction?.tryEmit(PressInteraction.Release(press))
+                            onDragOut()
                             drag.start(app, window(ch.position))
                         }
                         if (dragging) drag.move(window(ch.position))

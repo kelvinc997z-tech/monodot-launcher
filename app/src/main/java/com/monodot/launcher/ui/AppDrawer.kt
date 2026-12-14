@@ -265,8 +265,9 @@ fun AppDrawer(
                                         if (appDrag != null) Modifier.drawerItemGestures(
                                             app, appDrag, null,
                                             onTap = { launch(app, view, null) },
-                                            onHeld = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) },
+                                            onHeld = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menuOpen = true },
                                             onMenu = { menuOpen = true },
+                                            onDragOut = { menuOpen = false },
                                         ) else Modifier.combinedClickableCompat(onClick = { launch(app, view, null) }, onLongClick = { menuOpen = true }),
                                     )
                                     .padding(horizontal = 8.dp, vertical = 8.dp),
