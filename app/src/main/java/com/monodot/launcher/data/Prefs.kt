@@ -67,6 +67,7 @@ class Prefs(context: Context) {
     var homeLabels by boolPref("home_labels", false)
     /** Opens apps with a plain Android launch, without the zoom from the icon. */
     var plainLaunch by boolPref("plain_launch", false)
+    var accessPause by boolPref("access_pause", true)
     var widgetCards by boolPref("widget_cards", true)
 
     // Icons

@@ -357,10 +357,17 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) applyStatusIcons()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        com.monodot.launcher.system.AccessPause.resume(context, prefs)
+        BlurState.paused = false
         isDefault = HomeRole.isDefault(context)
         applyStatusIcons()
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { StatusIcons.restore(context, prefs) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        StatusIcons.restore(context, prefs)
+        // Apps opened from recents or a notification skip launch(), so accessibility goes off here too.
+        com.monodot.launcher.system.AccessPause.pause(context, prefs)
+        BlurState.beforeLaunch()
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         runCatching { vm.widgetHost.startListening() }
         introKey++
@@ -442,9 +449,6 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             else -> Color.White.copy(alpha = prefs.wallpaperDim)
         }
         // Blur is its own setting: it shows at any transparency, with the drawer tint kept light over it.
-        // Blur stays fully off while another app is opening or open, and comes back with home.
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { BlurState.paused = false }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { BlurState.beforeLaunch() }
         val blurOn = prefs.menuBlur
         val blurPx = with(density) { (8 + 34 * prefs.blurStrength).dp.toPx() }
         // A blurred copy of the wallpaper fades in over the real one as the drawer opens.

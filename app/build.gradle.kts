@@ -12,7 +12,7 @@ android {
         applicationId = "com.monodot.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
+        versionCode = 33
         versionName = "2.8.3"
     }
 

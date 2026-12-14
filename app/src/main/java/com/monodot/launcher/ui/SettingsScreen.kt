@@ -294,6 +294,14 @@ fun SettingsScreen(
                                 "Opens apps the standard Android way, without the zoom from the icon. Try this if a banking app won't open.",
                             ) { prefs.plainLaunch = it }
                         }
+                        item {
+                            val canWrite = remember(resumeTick) { com.monodot.launcher.system.StatusIcons.canWrite(context) }
+                            SwitchRow(
+                                "Accessibility off while apps are open", prefs.accessPause,
+                                if (canWrite) "Banking apps like myBCA won't open while a launcher has accessibility on. This turns it off as you open an app and back on when you're home."
+                                else "Banking apps like myBCA won't open while a launcher has accessibility on. This needs the same one-time ADB grant as hiding status bar icons.",
+                            ) { prefs.accessPause = it }
+                        }
                         item { ChoiceRow("Swipe up", SwipeAction.entries.map { it to it.label }, prefs.swipeUp) { prefs.swipeUp = it } }
             item { ChoiceRow("Swipe down", SwipeAction.entries.map { it to it.label }, prefs.swipeDown) { prefs.swipeDown = it } }
             item {

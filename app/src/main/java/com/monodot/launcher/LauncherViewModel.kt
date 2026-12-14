@@ -168,7 +168,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun launch(app: AppEntry, view: View?, bounds: Rect?) {
         // Put the status bar back before another app shows, not after.
         com.monodot.launcher.system.StatusIcons.restore(context, prefs)
+        // The blur goes fully off before the app starts too.
         com.monodot.launcher.ui.BlurState.beforeLaunch()
+        // Accessibility goes off before the app starts, so it never sees it on; give Android a moment to let go of it.
+        if (com.monodot.launcher.system.AccessPause.pause(context, prefs)) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ open(app, view, bounds) }, 300)
+            return
+        }
+        open(app, view, bounds)
+    }
+
+    private fun open(app: AppEntry, view: View?, bounds: Rect?) {
         if (prefs.plainLaunch && app.user == Process.myUserHandle()) {
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
@@ -178,7 +188,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { android.widget.Toast.makeText(context, "Couldn't open ${app.label}", android.widget.Toast.LENGTH_SHORT).show() }
             return
         }
-        val opts = if (view != null && bounds != null) {
+        val opts = if (view != null && bounds != null && view.isAttachedToWindow) {
             val loc = IntArray(2)
             view.getLocationOnScreen(loc)
             ActivityOptions.makeScaleUpAnimation(

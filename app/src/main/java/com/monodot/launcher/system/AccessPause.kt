@@ -1,0 +1,49 @@
+package com.monodot.launcher.system
+
+import android.content.ComponentName
+import android.content.Context
+import android.provider.Settings
+import com.monodot.launcher.data.Prefs
+
+/**
+ * Turns Monodot's accessibility service off while other apps are open and back on at home.
+ * Some apps, banking apps above all, refuse to open while a launcher has accessibility on.
+ * Needs WRITE_SECURE_SETTINGS, the same one-time ADB grant as hiding status bar icons.
+ */
+object AccessPause {
+    private const val PAUSED = "access_paused"
+    private const val LIST = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+
+    private fun mine(context: Context) = ComponentName(context, LockService::class.java)
+
+    private fun items(context: Context): List<String> =
+        (Settings.Secure.getString(context.contentResolver, LIST) ?: "").split(':').map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun isMine(context: Context, entry: String) = ComponentName.unflattenFromString(entry) == mine(context)
+
+    /** Switches the service off if it's on. True when it did, so the caller can give Android a moment. */
+    fun pause(context: Context, prefs: Prefs): Boolean {
+        if (!prefs.accessPause || !StatusIcons.canWrite(context)) return false
+        val all = items(context)
+        val rest = all.filterNot { isMine(context, it) }
+        if (rest.size == all.size) return false
+        return runCatching {
+            prefs.sp.edit().putBoolean(PAUSED, true).commit()
+            Settings.Secure.putString(context.contentResolver, LIST, rest.joinToString(":"))
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Switches the service back on, if Monodot was the one that turned it off. */
+    fun resume(context: Context, prefs: Prefs) {
+        if (!prefs.sp.getBoolean(PAUSED, false) || !StatusIcons.canWrite(context)) return
+        runCatching {
+            val all = items(context)
+            if (all.none { isMine(context, it) }) {
+                Settings.Secure.putString(context.contentResolver, LIST, (all + mine(context).flattenToString()).joinToString(":"))
+            }
+            Settings.Secure.putString(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+            prefs.sp.edit().remove(PAUSED).apply()
+        }
+    }
+}
