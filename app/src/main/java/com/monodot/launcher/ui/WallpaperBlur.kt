@@ -28,6 +28,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monodot.launcher.data.Prefs
 import com.monodot.launcher.system.StockWallpaper
+import com.monodot.launcher.system.startSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -306,7 +307,7 @@ fun rememberWallpaperAccessRequest(): () -> Unit {
         {
             when {
                 Build.VERSION.SDK_INT == 33 -> ask.launch(android.Manifest.permission.READ_MEDIA_IMAGES)
-                Build.VERSION.SDK_INT >= 30 -> com.monodot.launcher.system.run {
+                Build.VERSION.SDK_INT >= 30 -> run {
                     context.startSafely(
                         android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
                     ) || context.startSafely(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
