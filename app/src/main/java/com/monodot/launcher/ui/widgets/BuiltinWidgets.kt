@@ -319,6 +319,7 @@ private fun DigitalClock(item: HomeItem, w: Int, h: Int, is24: Boolean) {
     val showDate = item.opt("date", "1") == "1"
     val col = LocalW.current
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         if (w == h && w >= 2) {
             // Stacked: hours over minutes.
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -385,6 +386,7 @@ private fun DateWidget(w: Int, h: Int) {
     val col = LocalW.current
     val day = c.get(Calendar.DAY_OF_MONTH).toString()
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         val small = (maxHeight.value * if (h == 1 && w == 1) 0.15f else 0.12f).coerceIn(9f, 16f).sp
         when {
             w >= 2 && h == 1 -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -420,6 +422,7 @@ private fun MonthWidget(w: Int, mondayFirst: Boolean) {
     val offset = if (mondayFirst) (startDow + 5) % 7 else startDow - 1
     val heads = if (mondayFirst) listOf("M", "T", "W", "T", "F", "S", "S") else listOf("S", "M", "T", "W", "T", "F", "S")
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (w >= 4) {
                 Column(Modifier.fillMaxHeight().weight(0.8f), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -475,6 +478,7 @@ private fun temp(c: Double, f: Boolean) = (if (f) c * 9 / 5 + 32 else c).roundTo
 private fun WeatherWidget(state: WeatherState, w: Int, h: Int, fahrenheit: Boolean, city: String) {
     val col = LocalW.current
     BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         when (state) {
             is WeatherState.Ready -> {
                 val wx = state.weather
@@ -525,6 +529,7 @@ private fun BatteryWidget(w: Int, h: Int) {
     val low = pct <= 15 && battery?.charging != true
     val litColor = if (low) col.accent else col.fg
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         if (h == 1 && w >= 2) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
                 DotBar(pct / 100f, 10, 3, litColor, col.off, Modifier.width(maxWidth * 0.55f).height(maxHeight * 0.55f))
@@ -549,6 +554,7 @@ private fun BatteryWidget(w: Int, h: Int) {
 private fun ToggleContent(sprite: List<String>, title: String, state: String, w: Int, h: Int) {
     val col = LocalW.current
     BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         when {
             w == 1 && h == 1 -> DotSprite(sprite, col.fg, Modifier.size(maxWidth * 0.5f))
             h == 1 -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -588,6 +594,7 @@ private fun ProgressWidget(mode: String, w: Int, h: Int) {
     val label = PROGRESS_MODES.firstOrNull { it.first == mode }?.second ?: "Day"
     val pct = "${(frac * 100).toInt()}%"
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         if (h >= 2) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 DotBar(frac, 10, 10, col.fg, col.off, Modifier.size(maxWidth * 0.66f), edgeColor = col.accent, columnMajor = false)
@@ -624,6 +631,7 @@ private fun WorldClock(tzId: String, w: Int, is24: Boolean) {
     }
     val time = "%02d:%02d".format(hourText(c, is24), c.get(Calendar.MINUTE))
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         if (w == 1) Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Label(city.take(3).uppercase(), 10.sp, col.accent)
             Spacer(Modifier.height(4.dp))
@@ -650,6 +658,7 @@ private fun ShortcutWidget(panel: String, w: Int) {
     }
     val label = SHORTCUT_PANELS.firstOrNull { it.first == panel }?.second ?: "Panel"
     BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         if (w == 1) DotSprite(sprite, col.fg, Modifier.size(maxWidth * 0.5f))
         else Row(verticalAlignment = Alignment.CenterVertically) {
             DotSprite(sprite, col.fg, Modifier.size(maxHeight * 0.6f))
@@ -665,6 +674,7 @@ private fun StorageWidget(w: Int) {
     val info = remember(now / 60_000L) { readStorage() }
     val col = LocalW.current
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         if (w == 1) {
             DotRing(info.fraction, col.fg, col.off, Modifier.fillMaxSize(), count = 20)
             FitDots("${(info.fraction * 100).toInt()}%", maxWidth * 0.5f, maxHeight * 0.18f, col.fg, 3.dp)
@@ -685,6 +695,7 @@ private fun SearchWidget(google: Boolean, w: Int, hint: String) {
     val col = LocalW.current
     val text = hint.ifBlank { if (google) "Search Google" else "Search" }
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+        val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
         if (w == 1) DotSprite(Sprites.SEARCH, col.fg, Modifier.size(maxHeight * 0.4f))
         else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             DotSprite(Sprites.SEARCH, col.fg, Modifier.size(maxHeight * 0.34f))
