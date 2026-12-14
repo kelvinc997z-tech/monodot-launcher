@@ -1,5 +1,7 @@
 package com.monodot.launcher.ui
 
+import androidx.compose.ui.layout.onPlaced
+import android.app.WallpaperManager
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -171,6 +173,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
 
     val swipeThreshold = with(density) { 56.dp.toPx() }
+    val homeCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val wallpaperManager = remember(context) { WallpaperManager.getInstance(context) }
     val pullTrigger = with(density) { 28.dp.toPx() }
     val homeScroll = remember {
         object : NestedScrollConnection {
@@ -441,10 +445,18 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             },
             onEditWidget = { editing = it },
             modifier = Modifier
+                .onPlaced { homeCoords[0] = it }
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         homeScroll.reset()
+                        // Tell the wallpaper where you touched, so animated wallpapers can answer it.
+                        val c = homeCoords[0]
+                        val token = view.windowToken
+                        if (c != null && c.isAttached && token != null) {
+                            val at = c.localToWindow(down.position)
+                            runCatching { wallpaperManager.sendWallpaperCommand(token, WallpaperManager.COMMAND_TAP, at.x.toInt(), at.y.toInt(), 0, null) }
+                        }
                     }
                 }
                 .graphicsLayer {

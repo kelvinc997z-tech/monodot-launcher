@@ -139,6 +139,11 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                     }
                     ChoiceRow("Dots", listOf("10" to "Large", "14" to "Medium", "20" to "Fine"), live.opt("dots", "14")) { set("dots", it) }
                     ChoiceRow("Colours", listOf("0" to "Picture", "1" to "Mono"), live.opt("mono", "0")) { set("mono", it) }
+                    if (live.opt("mono", "0") == "1") {
+                        SwitchRow("Bring out the subject", live.opt("focus", "0") == "1", "Finds the main shape, draws its outline and fades the background") {
+                            set("focus", if (it) "1" else "0")
+                        }
+                    }
                     SwitchRow("Play GIFs", live.opt("play", "1") == "1") { set("play", if (it) "1" else "0") }
                 }
                 WidgetType.SEARCH -> {

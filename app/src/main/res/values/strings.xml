@@ -2,4 +2,6 @@
     <string name="app_name">Monodot</string>
     <string name="lock_service_label">Monodot double tap to lock</string>
     <string name="lock_service_description">Lets you double tap the Monodot home screen to turn the screen off. Monodot uses this only to lock the screen and does not read anything on your screen.</string>
+    <string name="live_wallpaper_label">Monodot dots</string>
+    <string name="live_wallpaper_description">A Monodot wallpaper or your photo, with dots that ripple when you tap.</string>
 </resources>

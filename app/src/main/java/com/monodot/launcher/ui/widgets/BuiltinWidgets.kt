@@ -296,6 +296,7 @@ fun BuiltinWidget(
                     density = item.opt("dots", "14").toIntOrNull() ?: 14,
                     mono = item.opt("mono", "0") == "1",
                     play = item.opt("play", "1") == "1",
+                    focus = item.opt("focus", "0") == "1",
                 )
             }
         }

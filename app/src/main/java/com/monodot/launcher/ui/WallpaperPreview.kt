@@ -1,5 +1,16 @@
 package com.monodot.launcher.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.Canvas
+import android.os.SystemClock
 import android.app.WallpaperManager
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
@@ -74,6 +85,7 @@ fun WallpaperPreview(
     accent: Int,
     onApply: (StockWallpaper, Int) -> Unit,
     onDismiss: () -> Unit,
+    onApplyLive: (StockWallpaper) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -82,6 +94,8 @@ fun WallpaperPreview(
     val pager = rememberPagerState(initialPage = all.indexOf(start).coerceAtLeast(0)) { all.size }
     var withHome by remember { mutableStateOf(true) }
     var choosing by remember { mutableStateOf(false) }
+    var animated by remember { mutableStateOf(false) }
+    val liveRef = remember { arrayOfNulls<com.monodot.launcher.system.LiveDots>(1) }
     // Full-size renders, made at half the screen resolution: sharp enough to judge and quick to draw.
     val big = remember { mutableStateMapOf<StockWallpaper, ImageBitmap>() }
     val (sw, sh) = remember { StockWallpaper.screenSize(context) }
@@ -100,13 +114,43 @@ fun WallpaperPreview(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                // Watches touches without taking them, so swiping between wallpapers still works.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        liveRef[0]?.tap(down.position.x, down.position.y)
+                    }
+                },
+        ) {
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val wp = all[page]
                 val img = big[wp] ?: WallpaperThumbs.get(wp, accent)
                 if (img != null) {
                     Image(img, wp.label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
+            }
+
+            if (animated) {
+                val wp = all[pager.currentPage]
+                val ink = if (wp.light) android.graphics.Color.rgb(20, 20, 20) else android.graphics.Color.rgb(235, 235, 235)
+                var tick by remember { mutableLongStateOf(0L) }
+                LaunchedEffect(Unit) { while (true) withFrameMillis { tick = it } }
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val wPx = constraints.maxWidth
+                    val hPx = constraints.maxHeight
+                    val dots = remember(wPx, hPx, ink, accent) { com.monodot.launcher.system.LiveDots(wPx, hPx, ink, accent) }
+                    liveRef[0] = dots
+                    Canvas(Modifier.fillMaxSize()) {
+                        @Suppress("UNUSED_EXPRESSION") tick
+                        drawIntoCanvas { dots.draw(it.nativeCanvas, SystemClock.uptimeMillis(), null, 0) }
+                    }
+                }
+            } else {
+                liveRef[0] = null
             }
 
             AnimatedVisibility(withHome, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
@@ -164,7 +208,22 @@ fun WallpaperPreview(
                         }
                     }
                 }
-                if (choosing) {
+                Row(
+                    Modifier
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(p.cardHigh.copy(alpha = 0.85f))
+                        .clickable { animated = !animated; choosing = false }
+                        .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (animated) "Animated: tap to try it" else "Animated", color = p.fg, fontSize = 14.sp)
+                    Spacer(Modifier.size(8.dp))
+                    MiniSwitch(animated)
+                }
+                if (animated) {
+                    PillButton("Set animated wallpaper", Modifier.fillMaxWidth()) { onApplyLive(all[pager.currentPage]) }
+                } else if (choosing) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val wp = all[pager.currentPage]
                         PillButton("Home", Modifier.weight(1f), primary = false) { onApply(wp, WallpaperManager.FLAG_SYSTEM) }

@@ -1,0 +1,268 @@
+package com.monodot.launcher.system
+
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.service.wallpaper.WallpaperService
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * The moving layer of Monodot's live wallpapers: a fine dot grid over the picture that breathes
+ * slowly, and sends a ring of light out from every tap.
+ */
+class LiveDots(private val w: Int, private val h: Int, private val ink: Int, private val accent: Int) {
+    private val pitch = min(w, h) / 34f
+    private val cols = ceil(w / pitch).toInt() + 1
+    private val rows = ceil(h / pitch).toInt() + 1
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val ripples = ArrayList<FloatArray>()
+    private val start = SystemClock.uptimeMillis()
+    private var lastTap = FloatArray(3)
+
+    fun tap(x: Float, y: Float, now: Long = SystemClock.uptimeMillis()) {
+        val t = (now - start).toFloat()
+        // The same touch can arrive twice (as a touch and as the launcher's tap message).
+        if (t - lastTap[2] < 150f && abs(x - lastTap[0]) < pitch * 2 && abs(y - lastTap[1]) < pitch * 2) return
+        lastTap = floatArrayOf(x, y, t)
+        ripples += floatArrayOf(x, y, t)
+        if (ripples.size > 6) ripples.removeAt(0)
+    }
+
+    /** True while a ripple is still spreading, so the caller can draw at full speed only then. */
+    fun busy(now: Long): Boolean = ripples.any { (now - start) - it[2] < LIFE }
+
+    fun draw(c: Canvas, now: Long, base: Bitmap?, baseColor: Int) {
+        val t = (now - start).toFloat()
+        ripples.removeAll { t - it[2] > LIFE }
+        val sec = t / 1000f
+        // The picture drifts very slightly, so the wallpaper feels alive even when untouched.
+        if (base != null) {
+            val k = 1.04f + 0.012f * sin(sec * 0.22f)
+            val dw = w * k; val dh = h * k
+            val dx = (w - dw) / 2f + w * 0.008f * sin(sec * 0.13f)
+            val dy = (h - dh) / 2f + h * 0.006f * sin(sec * 0.17f + 1f)
+            c.drawBitmap(base, null, RectF(dx, dy, dx + dw, dy + dh), bmpPaint)
+        } else if (Color.alpha(baseColor) > 0) {
+            c.drawColor(baseColor)
+        }
+        val inkR = Color.red(ink); val inkG = Color.green(ink); val inkB = Color.blue(ink)
+        val acR = Color.red(accent); val acG = Color.green(accent); val acB = Color.blue(accent)
+        val speed = max(w, h) * 0.75f / 1000f
+        val band = pitch * 2.4f
+        for (r in 0 until rows) for (col in 0 until cols) {
+            var x = col * pitch + pitch / 2f
+            var y = r * pitch + pitch / 2f
+            // A slow wave of brightness travelling across the grid.
+            val wave = 0.5f + 0.5f * sin(sec * 0.8f + x * 0.006f + y * 0.004f)
+            var a = 0.04f + 0.06f * wave * wave
+            var hot = 0f
+            for (rp in ripples) {
+                val age = t - rp[2]
+                val radius = age * speed
+                val dx = x - rp[0]; val dy = y - rp[1]
+                val d = hypot(dx, dy)
+                val off = (d - radius) / band
+                if (off < -3f || off > 3f) continue
+                val fade = 1f - age / LIFE
+                val e = exp(-off * off) * fade * fade
+                if (e < 0.01f) continue
+                hot = max(hot, e)
+                if (d > 0.5f) {
+                    val push = e * pitch * 0.55f
+                    x += dx / d * push; y += dy / d * push
+                }
+            }
+            a += hot * 0.9f
+            if (a < 0.02f) continue
+            val mix = (hot * 1.3f).coerceAtMost(1f)
+            val cr = (inkR + (acR - inkR) * mix).toInt()
+            val cg = (inkG + (acG - inkG) * mix).toInt()
+            val cb = (inkB + (acB - inkB) * mix).toInt()
+            paint.color = Color.argb((a.coerceAtMost(1f) * 255).toInt(), cr, cg, cb)
+            c.drawCircle(x, y, pitch * (0.16f + 0.22f * hot), paint)
+        }
+    }
+
+    companion object {
+        const val LIFE = 1800f
+
+        const val PREF_BASE = "live_base"          // "stock" or "picture"
+        const val PREF_STOCK = "live_stock"        // a StockWallpaper name
+        const val PREF_ACCENT = "live_accent"      // ARGB
+        const val PREF_PICTURE = "live_picture"    // a file in the app's storage
+
+        /** Keeps a copy of the photo to animate, replacing the last one. */
+        fun importPicture(context: Context, uri: android.net.Uri): String? = runCatching {
+            val f = File(context.filesDir, "live-picture-${System.currentTimeMillis()}")
+            context.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } } ?: return null
+            context.filesDir.listFiles()?.filter { it.name.startsWith("live-picture-") && it != f }?.forEach { it.delete() }
+            f.absolutePath
+        }.getOrNull()
+
+        /** Is Monodot's live wallpaper on the home screen now? */
+        fun isActive(context: Context): Boolean =
+            runCatching { WallpaperManager.getInstance(context).wallpaperInfo?.packageName == context.packageName }.getOrDefault(false)
+
+        /** Opens the phone's own screen for setting the live wallpaper, where you confirm it. */
+        fun openSetter(context: Context): Boolean {
+            val direct = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, MonodotLiveWallpaper::class.java))
+            return context.startSafely(direct) || context.startSafely(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+        }
+
+        /** The still picture under the dots, drawn at [w]x[h], with its ink colour and its plain colour. */
+        fun base(context: Context, sp: SharedPreferences, w: Int, h: Int): Triple<Bitmap?, Int, Int> {
+            val accent = sp.getInt(PREF_ACCENT, Color.rgb(215, 25, 33))
+            if (sp.getString(PREF_BASE, "stock") == "picture") {
+                val path = sp.getString(PREF_PICTURE, null)
+                val bmp = path?.let { decodeCover(it, w, h) }
+                if (bmp != null) return Triple(bmp, Color.WHITE, Color.BLACK)
+            }
+            val wp = runCatching { StockWallpaper.valueOf(sp.getString(PREF_STOCK, StockWallpaper.FIELD.name)!!) }.getOrDefault(StockWallpaper.FIELD)
+            val bmp = runCatching { wp.render(w, h, accent) }.getOrNull()
+            val ink = if (wp.light) Color.rgb(20, 20, 20) else Color.rgb(235, 235, 235)
+            return Triple(bmp, ink, if (wp.light) Color.rgb(236, 234, 229) else Color.rgb(6, 6, 6))
+        }
+
+        private fun decodeCover(path: String, w: Int, h: Int): Bitmap? = runCatching {
+            if (!File(path).exists()) return null
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, o)
+            var s = 1
+            while (o.outWidth / (s * 2) >= w && o.outHeight / (s * 2) >= h) s *= 2
+            val src = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val k = max(w / src.width.toFloat(), h / src.height.toFloat())
+            val cw = (w / k).toInt().coerceAtMost(src.width); val ch = (h / k).toInt().coerceAtMost(src.height)
+            val l = (src.width - cw) / 2; val t = (src.height - ch) / 2
+            Canvas(out).drawBitmap(src, Rect(l, t, l + cw, t + ch), Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+            src.recycle()
+            out
+        }.getOrNull()
+    }
+}
+
+/** Monodot's live wallpaper: a Monodot design or your photo, with dots that answer every tap. */
+class MonodotLiveWallpaper : WallpaperService() {
+    override fun onCreateEngine(): Engine = DotsEngine()
+
+    inner class DotsEngine : Engine(), SharedPreferences.OnSharedPreferenceChangeListener {
+        private val handler = Handler(Looper.getMainLooper())
+        private val sp: SharedPreferences = getSharedPreferences("monodot", Context.MODE_PRIVATE)
+        private var dots: LiveDots? = null
+        private var base: Bitmap? = null
+        private var plain = Color.BLACK
+        private var shown = false
+        private var width = 0
+        private var height = 0
+        private var generation = 0
+
+        private val frame = object : Runnable {
+            override fun run() {
+                drawFrame()
+                if (shown) {
+                    val now = SystemClock.uptimeMillis()
+                    handler.postDelayed(this, if (dots?.busy(now) == true) 16L else 40L)
+                }
+            }
+        }
+
+        override fun onCreate(surfaceHolder: SurfaceHolder) {
+            super.onCreate(surfaceHolder)
+            setTouchEventsEnabled(true)
+            sp.registerOnSharedPreferenceChangeListener(this)
+        }
+
+        override fun onDestroy() {
+            sp.unregisterOnSharedPreferenceChangeListener(this)
+            handler.removeCallbacks(frame)
+            super.onDestroy()
+        }
+
+        override fun onSharedPreferenceChanged(prefs: SharedPreferences?, key: String?) {
+            if (key != null && key.startsWith("live_") && width > 0) rebuild(width, height)
+        }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            shown = visible
+            handler.removeCallbacks(frame)
+            if (visible) handler.post(frame)
+        }
+
+        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+            super.onSurfaceChanged(holder, format, w, h)
+            if (w != width || h != height || dots == null) rebuild(w, h)
+            drawFrame()
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            shown = false
+            handler.removeCallbacks(frame)
+            super.onSurfaceDestroyed(holder)
+        }
+
+        override fun onTouchEvent(event: MotionEvent) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) dots?.tap(event.x, event.y)
+        }
+
+        override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: android.os.Bundle?, resultRequested: Boolean): android.os.Bundle? {
+            if (action == WallpaperManager.COMMAND_TAP || action == WallpaperManager.COMMAND_SECONDARY_TAP) {
+                dots?.tap(x.toFloat(), y.toFloat())
+                if (shown) { handler.removeCallbacks(frame); handler.post(frame) }
+            }
+            return null
+        }
+
+        private fun rebuild(w: Int, h: Int) {
+            width = w; height = h
+            val gen = ++generation
+            // Drawing the picture can take a moment, so it happens off the main thread.
+            Thread {
+                val (bmp, ink, plainColor) = LiveDots.base(this@MonodotLiveWallpaper, sp, w, h)
+                val accent = sp.getInt(LiveDots.PREF_ACCENT, Color.rgb(215, 25, 33))
+                handler.post {
+                    if (gen != generation) { bmp?.recycle(); return@post }
+                    val old = base
+                    base = bmp
+                    plain = plainColor
+                    dots = LiveDots(w, h, ink, accent)
+                    old?.recycle()
+                    drawFrame()
+                }
+            }.start()
+        }
+
+        private fun drawFrame() {
+            val d = dots ?: return
+            val holder = surfaceHolder
+            val c = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: runCatching { holder.lockCanvas() }.getOrNull() ?: return
+            try {
+                d.draw(c, SystemClock.uptimeMillis(), base, plain)
+            } finally {
+                runCatching { holder.unlockCanvasAndPost(c) }
+            }
+        }
+    }
+}

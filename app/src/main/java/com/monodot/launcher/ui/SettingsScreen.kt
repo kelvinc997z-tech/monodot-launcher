@@ -84,6 +84,7 @@ import com.monodot.launcher.system.HomeRole
 import com.monodot.launcher.system.LockService
 import com.monodot.launcher.system.StatusIcons
 import com.monodot.launcher.system.startSafely
+import com.monodot.launcher.system.LiveDots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -331,7 +332,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.2.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -452,11 +453,25 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
     }
     var choosing by remember { mutableStateOf<StockWallpaper?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val pickLive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val path = withContext(Dispatchers.IO) { LiveDots.importPicture(context, uri) }
+            if (path == null) { Toast.makeText(context, "Couldn't open that picture", Toast.LENGTH_SHORT).show(); return@launch }
+            prefs.sp.edit()
+                .putString(LiveDots.PREF_BASE, "picture")
+                .putString(LiveDots.PREF_PICTURE, path)
+                .putInt(LiveDots.PREF_ACCENT, accent)
+                .apply()
+            if (!prefs.showWallpaper) prefs.showWallpaper = true
+            if (LiveDots.isActive(context)) Toast.makeText(context, "Animated wallpaper updated", Toast.LENGTH_SHORT).show()
+            else LiveDots.openSetter(context)
+        }
+    }
     val (sw, sh) = remember { StockWallpaper.screenSize(context) }
 
     Column {
         Text(
-            "Wallpapers made for Monodot, using your accent colour. Tap one to preview it full screen.",
+            "Wallpapers made for Monodot, using your accent colour. Tap one to preview it, and switch on Animated for dots that ripple when you tap.",
             color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
         )
         StockWallpaper.entries.chunked(3).forEach { row ->
@@ -484,6 +499,7 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
             }
         }
         Spacer(Modifier.height(8.dp))
+        ActionRow("Animate a photo", "Your own picture, with Monodot dots that ripple when you tap") { pickLive.launch("image/*") }
         ActionRow("Use a photo or another wallpaper", "Opens your phone's wallpaper picker") {
             context.startSafely(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
         }
@@ -507,7 +523,17 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
                 if (ok && !prefs.showWallpaper) prefs.showWallpaper = true
                 Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
             }
-        }, onDismiss = { choosing = null })
+        }, onDismiss = { choosing = null }, onApplyLive = { wp ->
+            choosing = null
+            prefs.sp.edit()
+                .putString(LiveDots.PREF_BASE, "stock")
+                .putString(LiveDots.PREF_STOCK, wp.name)
+                .putInt(LiveDots.PREF_ACCENT, accent)
+                .apply()
+            if (!prefs.showWallpaper) prefs.showWallpaper = true
+            if (LiveDots.isActive(context)) Toast.makeText(context, "Animated wallpaper updated", Toast.LENGTH_SHORT).show()
+            else if (!LiveDots.openSetter(context)) Toast.makeText(context, "This phone doesn't offer animated wallpapers", Toast.LENGTH_SHORT).show()
+        })
     }
 }
 

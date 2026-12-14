@@ -100,7 +100,10 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
     val w = 108
     val h = (w * sh.toFloat() / sw).roundToInt().coerceAtLeast(1)
     var kind = BlurSource.MONODOT
-    val source = ownWallpaper(context, stock, sw, sh)
+    val live = if (com.monodot.launcher.system.LiveDots.isActive(context)) {
+        com.monodot.launcher.system.LiveDots.base(context, context.getSharedPreferences("monodot", Context.MODE_PRIVATE), sw / 3, sh / 3).first
+    } else null
+    val source = live ?: ownWallpaper(context, stock, sw, sh)
         ?: phoneWallpaper(context)?.also { kind = BlurSource.PHONE }
         ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
         ?: colourBlend(context, w, h)?.also { kind = BlurSource.COLOURS }

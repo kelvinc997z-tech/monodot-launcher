@@ -142,7 +142,7 @@ object PixelArt {
  * following brightness, instead of the picture's own colours.
  */
 @Composable
-fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean) {
+fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false) {
     val p = LocalPalette.current
     val shape = LocalDotShape.current
     val cols = (w * density).coerceAtLeast(4)
@@ -152,6 +152,10 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
     }
     var index by remember { mutableIntStateOf(0) }
     val f = frames
+    // With "bring out the subject", each frame becomes a level per dot that favours the main shape.
+    val focused by produceState<List<FloatArray>?>(null, f, mono, focus) {
+        value = if (f != null && mono && focus) withContext(Dispatchers.Default) { f.frames.map { Subject.levels(it, f.cols, f.rows) } } else null
+    }
     LaunchedEffect(f, play) {
         index = 0
         if (f == null || f.frames.size < 2 || !play) return@LaunchedEffect
@@ -168,6 +172,10 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(6.dp)) {
         Canvas(Modifier.fillMaxSize()) {
+            // Draw at the size the frames were made for. While a new dot size is still being worked out,
+            // the old frames stay on screen at their own size instead of being read with the new one.
+            val cols = f?.cols ?: cols
+            val rows = f?.rows ?: rows
             val pitch = min(size.width / cols, size.height / rows)
             val ox = (size.width - pitch * cols) / 2f
             val oy = (size.height - pitch * rows) / 2f
@@ -180,9 +188,18 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
                 }
                 return@Canvas
             }
-            val frame = f.frames[index.coerceIn(0, f.frames.size - 1)]
+            val at = index.coerceIn(0, f.frames.size - 1)
+            val frame = f.frames[at]
+            val levels = focused?.takeIf { it.size == f.frames.size }?.getOrNull(at)?.takeIf { it.size == cols * rows }
             for (r in 0 until rows) for (c in 0 until cols) {
                 val argb = frame[r * cols + c]
+                if (levels != null) {
+                    val level = levels[r * cols + c]
+                    if (level < 0.06f) continue
+                    val center = Offset(ox + c * pitch + pitch / 2, oy + r * pitch + pitch / 2)
+                    drawDot(shape, p.fg, center, radius * (0.3f + 0.7f * level))
+                    continue
+                }
                 val a = (argb ushr 24) / 255f
                 if (a < 0.12f) continue
                 val center = Offset(ox + c * pitch + pitch / 2, oy + r * pitch + pitch / 2)
@@ -196,5 +213,74 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
                 }
             }
         }
+    }
+}
+
+
+/**
+ * Picks out the main subject of a frame for mono drawing: the background colour is read from the
+ * edges, dots that differ from it count as the subject, the subject's shading is stretched to full
+ * contrast, and its outline is drawn bright. Returns a 0..1 level per dot.
+ */
+object Subject {
+    fun levels(argb: IntArray, cols: Int, rows: Int): FloatArray {
+        val n = cols * rows
+        val r = FloatArray(n); val g = FloatArray(n); val b = FloatArray(n); val lum = FloatArray(n); val a = FloatArray(n)
+        for (i in 0 until n) {
+            val p = argb[i]
+            a[i] = (p ushr 24) / 255f
+            r[i] = ((p shr 16) and 0xFF) / 255f; g[i] = ((p shr 8) and 0xFF) / 255f; b[i] = (p and 0xFF) / 255f
+            lum[i] = 0.2126f * r[i] + 0.7152f * g[i] + 0.0722f * b[i]
+        }
+        // Background: the average colour around the border.
+        var br = 0f; var bg = 0f; var bb = 0f; var bn = 0
+        for (y in 0 until rows) for (x in 0 until cols) {
+            if (x != 0 && y != 0 && x != cols - 1 && y != rows - 1) continue
+            val i = y * cols + x
+            br += r[i]; bg += g[i]; bb += b[i]; bn++
+        }
+        if (bn > 0) { br /= bn; bg /= bn; bb /= bn }
+        // How far each dot is from the background colour, softened over its neighbours.
+        val raw = FloatArray(n)
+        for (i in 0 until n) {
+            val d = kotlin.math.sqrt((r[i] - br) * (r[i] - br) + (g[i] - bg) * (g[i] - bg) + (b[i] - bb) * (b[i] - bb))
+            raw[i] = if (a[i] < 0.12f) 0f else ((d - 0.10f) / 0.18f).coerceIn(0f, 1f)
+        }
+        val mask = FloatArray(n)
+        for (y in 0 until rows) for (x in 0 until cols) {
+            var s = 0f; var k = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = x + dx; val yy = y + dy
+                if (xx in 0 until cols && yy in 0 until rows) { s += raw[yy * cols + xx]; k++ }
+            }
+            mask[y * cols + x] = (s / k * 1.4f).coerceIn(0f, 1f)
+        }
+        // If almost everything differs from the edges (a full-frame photo), fall back to shading and outline only.
+        val cover = mask.average().toFloat()
+        if (cover > 0.85f || cover < 0.02f) for (i in 0 until n) mask[i] = if (a[i] < 0.12f) 0f else 1f
+        // Stretch the subject's shading to full contrast.
+        val inside = lum.indices.filter { mask[it] > 0.5f }.map { lum[it] }.sorted()
+        val lo = if (inside.isEmpty()) 0f else inside[(inside.size * 0.05f).toInt().coerceIn(0, inside.size - 1)]
+        val hi = if (inside.isEmpty()) 1f else inside[(inside.size * 0.95f).toInt().coerceIn(0, inside.size - 1)]
+        val span = (hi - lo).coerceAtLeast(0.08f)
+        // Outline: how sharply brightness or subject changes around each dot.
+        val edge = FloatArray(n)
+        var maxEdge = 0.0001f
+        for (y in 0 until rows) for (x in 0 until cols) {
+            fun l(xx: Int, yy: Int) = lum[yy.coerceIn(0, rows - 1) * cols + xx.coerceIn(0, cols - 1)] + mask[yy.coerceIn(0, rows - 1) * cols + xx.coerceIn(0, cols - 1)] * 0.6f
+            val gx = l(x + 1, y - 1) + 2 * l(x + 1, y) + l(x + 1, y + 1) - l(x - 1, y - 1) - 2 * l(x - 1, y) - l(x - 1, y + 1)
+            val gy = l(x - 1, y + 1) + 2 * l(x, y + 1) + l(x + 1, y + 1) - l(x - 1, y - 1) - 2 * l(x, y - 1) - l(x + 1, y - 1)
+            val e = kotlin.math.sqrt(gx * gx + gy * gy)
+            edge[y * cols + x] = e
+            if (e > maxEdge) maxEdge = e
+        }
+        val out = FloatArray(n)
+        for (i in 0 until n) {
+            val shade = ((lum[i] - lo) / span).coerceIn(0f, 1f)
+            val e = (edge[i] / maxEdge * 1.6f).coerceIn(0f, 1f)
+            val body = mask[i] * (0.28f + 0.55f * shade)
+            out[i] = maxOf(body, e * maxOf(mask[i], 0.5f)).coerceIn(0f, 1f)
+        }
+        return out
     }
 }

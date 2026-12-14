@@ -9,6 +9,7 @@
     <!-- Weather widget (Open-Meteo). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
     <!-- Only to read the wallpaper picture for the drawer blur. Android 13+ keeps it behind all-files access. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
@@ -80,6 +81,18 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".system.MonodotLiveWallpaper"
+            android:exported="true"
+            android:label="@string/live_wallpaper_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/live_wallpaper" />
+        </service>
         <service
             android:name=".system.LockService"
             android:exported="false"
