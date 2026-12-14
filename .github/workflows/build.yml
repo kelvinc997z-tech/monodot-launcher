@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,3 +23,14 @@ jobs:
         with:
           name: monodot-launcher-debug
           path: app/build/outputs/apk/debug/*.apk
+      # Puts the newest APK on the repo's Releases page as Monodot.apk, for easy phone downloads.
+      - name: Publish to the "latest" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Monodot.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Monodot.apk --target "$GITHUB_SHA" --prerelease \
+            --title "Monodot (latest build)" \
+            --notes "Debug build of commit $GITHUB_SHA. Download Monodot.apk on your phone to install."
