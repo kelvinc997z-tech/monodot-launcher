@@ -287,7 +287,13 @@ fun SettingsScreen(
             }
 
                 }
-                SettingsTab.GESTURES -> {
+                SettingsTab.PERMISSIONS -> {
+                        item {
+                            SwitchRow(
+                                "Accessibility off while apps are open", prefs.accessPause,
+                                "Banking apps won't open while a launcher has accessibility on. This turns it off as you open an app and back on when you're home.",
+                            ) { prefs.accessPause = it }
+                        }
                         item {
                             SwitchRow(
                                 "Simple app opening", prefs.plainLaunch,
@@ -295,13 +301,42 @@ fun SettingsScreen(
                             ) { prefs.plainLaunch = it }
                         }
                         item {
-                            val canWrite = remember(resumeTick) { com.monodot.launcher.system.StatusIcons.canWrite(context) }
-                            SwitchRow(
-                                "Accessibility off while apps are open", prefs.accessPause,
-                                if (canWrite) "Banking apps like myBCA won't open while a launcher has accessibility on. This turns it off as you open an app and back on when you're home."
-                                else "Banking apps like myBCA won't open while a launcher has accessibility on. This needs the same one-time ADB grant as hiding status bar icons.",
-                            ) { prefs.accessPause = it }
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.card).padding(16.dp)
+                            ) {
+                                Text(
+                                    if (canHideIcons) "One-time setup: done" else "One-time setup",
+                                    color = if (canHideIcons) p.accent else p.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    if (canHideIcons) "Monodot has the permission it needs to switch accessibility and hide status bar icons."
+                                    else "Monodot needs this permission to switch accessibility off and on, and to hide status bar icons. " +
+                                        "Turn on USB debugging, connect your phone to a computer, and run this once:",
+                                    color = p.fg2, fontSize = 13.sp,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.cardHigh).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        StatusIcons.ADB_COMMAND, color = p.fg, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "Copy", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                                            clipboard.setText(AnnotatedString(StatusIcons.ADB_COMMAND))
+                                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                                        }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
                         }
+                }
+                SettingsTab.GESTURES -> {
                         item { ChoiceRow("Swipe up", SwipeAction.entries.map { it to it.label }, prefs.swipeUp) { prefs.swipeUp = it } }
             item { ChoiceRow("Swipe down", SwipeAction.entries.map { it to it.label }, prefs.swipeDown) { prefs.swipeDown = it } }
             item {
@@ -362,7 +397,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.8.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.8.4", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -379,6 +414,7 @@ enum class SettingsTab(val label: String, val sprite: List<String>) {
     DRAWER("App drawer", Sprites.DRAWER),
     GESTURES("Gestures", Sprites.SWIPE),
     STATUS_BAR("Status bar", Sprites.STATUS),
+    PERMISSIONS("Accessibility and permissions", Sprites.SHIELD),
     ABOUT("About", Sprites.INFO),
 }
 
@@ -387,7 +423,7 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
     val groups = listOf(
         listOf(SettingsTab.LOOK, SettingsTab.WALLPAPER),
         listOf(SettingsTab.ICONS, SettingsTab.HOME, SettingsTab.DRAWER),
-        listOf(SettingsTab.GESTURES, SettingsTab.STATUS_BAR),
+        listOf(SettingsTab.GESTURES, SettingsTab.STATUS_BAR, SettingsTab.PERMISSIONS),
         listOf(SettingsTab.ABOUT),
     )
     groups.forEachIndexed { gi, group ->
@@ -424,7 +460,8 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.GESTURES -> "Up: ${prefs.swipeUp.label}" to false
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
-        SettingsTab.ABOUT -> "2.1" to false
+        SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
+        SettingsTab.ABOUT -> "2.8.4" to false
     }
 }
 
