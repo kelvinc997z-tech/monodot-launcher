@@ -140,6 +140,12 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                         val n = (kotlin.math.round(it / 2f) * 2).toInt().coerceIn(8, 36)
                         if (n != dots) set("dots", n.toString())
                     }
+                    // Lifts dim pictures (or tones down bright ones) without changing their colours.
+                    val bright = (live.opt("bright", "100").toIntOrNull() ?: 100).coerceIn(50, 200)
+                    com.monodot.launcher.ui.SliderRow("Brightness", bright.toFloat(), 50f..200f, steps = 14, valueText = "$bright%") {
+                        val n = ((kotlin.math.round(it / 10f) * 10).toInt()).coerceIn(50, 200)
+                        if (n != bright) set("bright", n.toString())
+                    }
                     ChoiceRow("Picture", listOf("stretch" to "Stretch to fit", "crop" to "Crop to fill"), live.opt("fit", "stretch")) { set("fit", it) }
                     ChoiceRow("Colours", listOf("0" to "Picture", "1" to "Mono"), live.opt("mono", "0")) { set("mono", it) }
                     SwitchRow("Play GIFs", live.opt("play", "1") == "1") { set("play", if (it) "1" else "0") }

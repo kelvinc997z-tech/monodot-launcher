@@ -144,7 +144,7 @@ object PixelArt {
  * following brightness, instead of the picture's own colours.
  */
 @Composable
-fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false, stretch: Boolean = true) {
+fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false, stretch: Boolean = true, bright: Float = 1f) {
     // Fill the whole frame: the grid follows the widget's real width and height, so the picture
     // reaches the edges with only a thin rim instead of a thick border on one side.
     BoxWithConstraints(Modifier.fillMaxSize().padding(2.dp)) {
@@ -152,12 +152,12 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
         val step = shortPx / (min(w, h) * density).coerceAtLeast(4)
         val cols = (constraints.maxWidth / step).toInt().coerceAtLeast(4)
         val rows = (constraints.maxHeight / step).toInt().coerceAtLeast(4)
-        PixelGrid(path, cols, rows, mono, play, focus, stretch, frame = LocalFrameShape.current)
+        PixelGrid(path, cols, rows, mono, play, focus, stretch, frame = LocalFrameShape.current, bright = bright)
     }
 }
 
 @Composable
-private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: Boolean, focus: Boolean, stretch: Boolean, frame: androidx.compose.ui.graphics.Shape?) {
+private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: Boolean, focus: Boolean, stretch: Boolean, frame: androidx.compose.ui.graphics.Shape?, bright: Float = 1f) {
     val p = LocalPalette.current
     val shape = LocalDotShape.current
     val frames by produceState<DotFrames?>(null, path, cols, rows, stretch) {
@@ -225,17 +225,23 @@ private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: 
                 if (!inside(center)) continue
                 if (mono) {
                     val lum = (0.2126f * ((argb shr 16) and 0xFF) + 0.7152f * ((argb shr 8) and 0xFF) + 0.0722f * (argb and 0xFF)) / 255f
-                    val level = if (p.isDark) lum else 1f - lum
+                    val level = ((if (p.isDark) lum else 1f - lum) * bright).coerceAtMost(1f)
                     if (level < 0.08f) continue
                     drawDot(shape, p.fg.copy(alpha = a), center, radius * (0.35f + 0.65f * level))
                 } else {
-                    drawDot(shape, Color(argb), center, radius)
+                    drawDot(shape, if (bright == 1f) Color(argb) else brighten(argb, bright), center, radius)
                 }
             }
         }
     }
 }
 
+
+/** Scales a colour's light by [k], keeping its hue: above 1 brighter, below 1 darker. */
+private fun brighten(argb: Int, k: Float): Color {
+    fun ch(v: Int) = (v * k).coerceIn(0f, 255f) / 255f
+    return Color(ch((argb shr 16) and 0xFF), ch((argb shr 8) and 0xFF), ch(argb and 0xFF), ((argb ushr 24) and 0xFF) / 255f)
+}
 
 /** True when a dot of [r] centred at x, y sits wholly inside [outline] (none means no frame to follow). */
 private fun fitsIn(outline: androidx.compose.ui.graphics.Outline?, x: Float, y: Float, r: Float): Boolean = when (outline) {

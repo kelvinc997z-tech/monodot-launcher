@@ -347,6 +347,7 @@ private fun BuiltinWidgetBody(
                     play = item.opt("play", "1") == "1",
                     focus = false,
                     stretch = item.opt("fit", "stretch") == "stretch",
+                    bright = (item.opt("bright", "100").toIntOrNull() ?: 100).coerceIn(50, 200) / 100f,
                 )
             }
         }
