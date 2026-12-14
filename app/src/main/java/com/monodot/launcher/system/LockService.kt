@@ -1,6 +1,9 @@
 package com.monodot.launcher.system
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.view.Display
+import androidx.annotation.RequiresApi
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -23,6 +26,34 @@ class LockService : AccessibilityService() {
         @Volatile private var instance: LockService? = null
 
         val isEnabled: Boolean get() = instance != null
+
+        /** True when a picture of the home screen can be taken for the drawer blur. */
+        val canCapture: Boolean get() = instance != null && Build.VERSION.SDK_INT >= 30
+
+        /** Takes a picture of the screen, for the drawer blur only. Calls back on the main thread, with null on any failure. */
+        fun capture(onDone: (Bitmap?) -> Unit) {
+            val svc = instance
+            if (svc == null || Build.VERSION.SDK_INT < 30) { onDone(null); return }
+            runCatching { shoot(svc, onDone) }.onFailure { onDone(null) }
+        }
+
+        @RequiresApi(30)
+        private fun shoot(svc: LockService, onDone: (Bitmap?) -> Unit) {
+            svc.takeScreenshot(Display.DEFAULT_DISPLAY, svc.mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val buf = result.hardwareBuffer
+                    val bmp = runCatching {
+                        val hw = Bitmap.wrapHardwareBuffer(buf, result.colorSpace)
+                        val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        hw?.recycle()
+                        soft
+                    }.getOrNull()
+                    runCatching { buf.close() }
+                    onDone(bmp)
+                }
+                override fun onFailure(errorCode: Int) { onDone(null) }
+            })
+        }
 
         fun lock(context: Context) {
             val svc = instance

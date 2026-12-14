@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
  * apps read it, and otherwise a soft blend of the wallpaper's own colours.
  */
 /** Where the blur's picture comes from, so settings can say so and offer a fix. */
-enum class BlurSource { NONE, MONODOT, PHONE, PICKED, PREVIEW, COLOURS }
+enum class BlurSource { NONE, MONODOT, PHONE, PICKED, PREVIEW, COLOURS, SCREEN }
 
 object BlurState {
     var source by mutableStateOf(BlurSource.NONE)
@@ -139,6 +139,17 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
         // Without access, newer Android hands out its default picture instead, so only ask once access is allowed.
         ?: (if (WallpaperAccess.granted(context)) phoneWallpaper(context) else null)?.also { kind = BlurSource.PHONE }
         ?: return null
+    return shrinkAndBlur(source, w, h, strength) to kind
+}
+
+/** A picture of the home screen, made small and blurred for behind the drawer. */
+fun blurScreenPicture(source: Bitmap, strength: Float): ImageBitmap {
+    val w = 108
+    val h = (w * source.height.toFloat() / source.width).roundToInt().coerceAtLeast(1)
+    return shrinkAndBlur(source, w, h, strength)
+}
+
+private fun shrinkAndBlur(source: Bitmap, w: Int, h: Int, strength: Float): ImageBitmap {
     val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     // Crop the middle to the screen's shape, like the home screen shows it.
     val scale = max(w.toFloat() / source.width, h.toFloat() / source.height)
@@ -152,7 +163,7 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
     boxBlur(small, radius)
     boxBlur(small, radius)
     boxBlur(small, radius)
-    return small.asImageBitmap() to kind
+    return small.asImageBitmap()
 }
 
 /** A picture the user chose for the blur, while the wallpaper is still the one it was chosen for. */

@@ -2,6 +2,7 @@
 
 package com.monodot.launcher.ui
 
+import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -239,6 +240,14 @@ fun SettingsScreen(
             item {
                 SwitchRow("Blur", prefs.menuBlur, "Frosts the wallpaper and home screen behind the drawer") { prefs.menuBlur = it }
             }
+            if (prefs.menuBlur && Build.VERSION.SDK_INT >= 30 && !lockOn && BlurState.liveWallpaperApp(LocalContext.current) != null) item {
+                val ctx = LocalContext.current
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Turn on Monodot in Accessibility so the blur can follow your wallpaper", color = p.fg3, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(12.dp))
+                    PillButton("Turn on") { ctx.startSafely(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                }
+            }
             if (prefs.menuBlur) item {
                 SliderRow("Blur strength", prefs.blurStrength, 0.1f..1f, valueText = "${(prefs.blurStrength * 100).roundToInt()}%") { prefs.blurStrength = it }
             }
@@ -331,7 +340,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.4.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.5", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }

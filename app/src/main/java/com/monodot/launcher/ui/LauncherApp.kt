@@ -83,6 +83,7 @@ import com.monodot.launcher.data.TapAction
 import com.monodot.launcher.data.WidgetType
 import com.monodot.launcher.system.HomeRole
 import com.monodot.launcher.system.LockService
+import kotlinx.coroutines.withContext
 import com.monodot.launcher.system.StatusBar
 import com.monodot.launcher.system.StatusIcons
 import com.monodot.launcher.system.startSafely
@@ -393,6 +394,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // The blur follows the real wallpaper once Android allows it, so ask once, by itself, the first time it's needed.
     val askWallpaperAccess = rememberWallpaperAccessRequest()
     var accessPrompt by remember { mutableStateOf(false) }
+    var screenPrompt by remember { mutableStateOf(false) }
 
     // ---- status bar ----
     val drawerShown by remember { derivedStateOf { drawer.value > 0.005f } }
@@ -400,6 +402,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurAccessAsked && !WallpaperAccess.granted(context) && BlurState.liveWallpaperApp(context) == null) {
             kotlinx.coroutines.delay(450)
             if (!BlurState.exact) { prefs.blurAccessAsked = true; accessPrompt = true }
+        }
+        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurScreenAsked && Build.VERSION.SDK_INT >= 30 && !LockService.isEnabled && BlurState.liveWallpaperApp(context) != null) {
+            kotlinx.coroutines.delay(450)
+            if (!BlurState.exact) { prefs.blurScreenAsked = true; screenPrompt = true }
         }
     }
     // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
@@ -444,7 +450,40 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
         // Ask for the phone's blur whenever Monodot can't read the wallpaper itself, even if the phone says it's off:
         // some phones still blur, and the ones that don't simply show the wallpaper as it is.
-        val useSystemBlur = blurOn && prefs.showWallpaper && !BlurState.exact && Build.VERSION.SDK_INT >= 31
+        // Where Monodot can't read the wallpaper, it blurs a picture of its own home screen instead, taken while
+        // the home screen sits still, so the drawer opens onto a blur that's already made.
+        val wantScreen = blurOn && prefs.showWallpaper && !BlurState.exact && Build.VERSION.SDK_INT >= 30 && LockService.canCapture
+        var screenBlur by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        val atHome by remember { derivedStateOf { drawer.value < 0.001f } }
+        val resumed = remember { mutableIntStateOf(0) }
+        val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(life) {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed.intValue++ }
+            life.addObserver(obs)
+            onDispose { life.removeObserver(obs) }
+        }
+        LaunchedEffect(wantScreen, atHome, resumed.intValue, prefs.blurStrength) {
+            if (!wantScreen || !atHome) return@LaunchedEffect
+            kotlinx.coroutines.delay(650)
+            while (true) {
+                if (drawer.value < 0.001f && view.hasWindowFocus() && life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    val shot = kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { c ->
+                        LockService.capture { b -> if (c.isActive) c.resumeWith(Result.success(b)) else b?.recycle() }
+                    }
+                    // Keep it only if the drawer stayed shut while it was taken.
+                    if (shot != null && drawer.value < 0.001f) {
+                        val strength = prefs.blurStrength
+                        screenBlur = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            runCatching { blurScreenPicture(shot, strength) }.getOrNull().also { shot.recycle() }
+                        } ?: screenBlur
+                    } else shot?.recycle()
+                }
+                kotlinx.coroutines.delay(2500)
+            }
+        }
+        val haveScreen = wantScreen && screenBlur != null
+        SideEffect { if (haveScreen) BlurState.source = BlurSource.SCREEN }
+        val useSystemBlur = blurOn && prefs.showWallpaper && !BlurState.exact && !haveScreen && Build.VERSION.SDK_INT >= 31
         SideEffect { BlurState.usingSystemBlur = useSystemBlur }
         LaunchedEffect(useSystemBlur, blurPx) {
             val window = activity?.window ?: return@LaunchedEffect
@@ -480,9 +519,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 }
             }
         }
-        if (blurOn && prefs.showWallpaper && blurredWall != null && !useSystemBlur) {
+        val shownBlur = if (haveScreen) screenBlur else blurredWall
+        if (blurOn && prefs.showWallpaper && shownBlur != null && !useSystemBlur) {
             Image(
-                blurredWall, null,
+                shownBlur, null,
                 Modifier.fillMaxSize().graphicsLayer { alpha = drawer.value },
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.Low,
@@ -561,6 +601,16 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             )
         }
 
+        if (screenPrompt) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { screenPrompt = false },
+                containerColor = p.card,
+                title = { Text("Blur your wallpaper", color = p.fg) },
+                text = { Text("Your phone keeps this wallpaper hidden from launchers. Turn on Monodot in Accessibility and the drawer blurs your home screen instead, on its own from then on. It's the same switch as double tap to lock.", color = p.fg2) },
+                confirmButton = { PillButton("Turn on") { screenPrompt = false; context.startSafely(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+                dismissButton = { PillButton("Not now", primary = false) { screenPrompt = false } },
+            )
+        }
         if (accessPrompt) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { accessPrompt = false },

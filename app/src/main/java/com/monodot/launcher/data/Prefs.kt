@@ -52,6 +52,7 @@ class Prefs(context: Context) {
     var menuBlur by boolPref("menu_blur", true)
     var blurHintDone by boolPref("blur_hint_done_2", false)
     var blurAccessAsked by boolPref("blur_access_asked", false)
+    var blurScreenAsked by boolPref("blur_screen_asked", false)
     /** How strong the drawer blur is, 0..1. */
     var blurStrength by floatPref("blur_strength", 0.5f)
 
