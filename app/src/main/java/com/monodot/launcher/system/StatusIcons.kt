@@ -3,6 +3,7 @@ package com.monodot.launcher.system
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
+import kotlinx.coroutines.asCoroutineDispatcher
 import com.monodot.launcher.data.Prefs
 
 /**
@@ -18,7 +19,7 @@ object StatusIcons {
 
     /** Every change runs on this one thread, in the order asked, so a hide and a restore can never cross. */
     private val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-    val worker: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.asCoroutineDispatcher(executor)
+    val worker: kotlinx.coroutines.CoroutineDispatcher = executor.asCoroutineDispatcher()
     fun post(block: () -> Unit) = executor.execute(block)
 
     private fun userOwn(list: String?) =
