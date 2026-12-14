@@ -358,6 +358,27 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     LaunchedEffect(iconsToHide, prefs.hideMatchingStatusIcons) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) applyStatusIcons()
     }
+    // Android's status bar can leave a gap where a cleared notification was while the clock is hidden.
+    // Showing and hiding the icons again makes it lay the row out afresh, the same as a trip to the drawer does.
+    val iconView = androidx.compose.ui.platform.LocalView.current
+    var refreshIcons by remember { mutableIntStateOf(0) }
+    DisposableEffect(iconView) {
+        val l = android.view.ViewTreeObserver.OnWindowFocusChangeListener { has -> if (has) refreshIcons++ }
+        iconView.viewTreeObserver.addOnWindowFocusChangeListener(l)
+        onDispose { runCatching { iconView.viewTreeObserver.removeOnWindowFocusChangeListener(l) } }
+    }
+    LaunchedEffect(refreshIcons) {
+        if (refreshIcons == 0) return@LaunchedEffect
+        // Wait for the notification shade to finish closing.
+        kotlinx.coroutines.delay(300)
+        if (!homeShowing || !prefs.hideMatchingStatusIcons || iconsToHide.isEmpty() ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            StatusIcons.restore(context, prefs)
+            Thread.sleep(40)
+            StatusIcons.hide(context, prefs, iconsToHide)
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LaunchCover.clear()
         // With the drawer still open, accessibility stays off until it closes.
