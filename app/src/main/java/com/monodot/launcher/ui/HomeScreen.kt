@@ -55,6 +55,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import com.monodot.launcher.ui.widgets.Sprites
@@ -195,6 +197,7 @@ fun HomeScreen(
     onDoubleTap: () -> Unit,
     onEditWidget: (HomeItem) -> Unit,
     modifier: Modifier = Modifier,
+    appDrag: AppDragState? = null,
 ) {
     val prefs = vm.prefs
     val p = LocalPalette.current
@@ -232,6 +235,33 @@ fun HomeScreen(
         val gridRows = max(fitRows, usedRows)
         val placedNow by rememberUpdatedState(placed)
         val gridRowsNow by rememberUpdatedState(gridRows)
+
+        // ---- an app carried in from the drawer ----
+        val gridCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        fun cellUnder(at: Offset): Pair<Int, Int>? {
+            val g = gridCoords[0]?.takeIf { it.isAttached } ?: return null
+            val local = g.windowToLocal(at)
+            val c = floor(local.x / cellPx).toInt().coerceIn(0, cols - 1)
+            val r = floor(local.y / cellPx).toInt().coerceIn(0, max(gridRowsNow - 1, 0))
+            return c to r
+        }
+        val carried = appDrag?.app
+        val carryCell by remember(appDrag, cols, cellPx) {
+            derivedStateOf {
+                val d = appDrag
+                if (d?.app == null) null else cellUnder(d.pos)?.let { (c, r) ->
+                    vm.layout.nearestFree(c, r, cols, gridRowsNow, vm.layout.items.firstOrNull { it.appKey == d.app?.key }?.id ?: -1L)
+                }
+            }
+        }
+        if (appDrag != null) DisposableEffect(appDrag, cols, cellPx) {
+            appDrag.onDrop = { app, at ->
+                val (c, r) = cellUnder(at) ?: (0 to max(gridRowsNow - 1, 0))
+                vm.layout.placeApp(app.key, c, r, cols, gridRowsNow)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            onDispose { appDrag.onDrop = null }
+        }
         var optionsOpen by remember { mutableStateOf(false) }
         var wallpaperChoice by remember { mutableStateOf(false) }
         val options = remember { Animatable(0f) }
@@ -326,7 +356,10 @@ fun HomeScreen(
                     .padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                Box(Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)) {
+                Box(
+                    Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)
+                        .onPlaced { gridCoords[0] = it },
+                ) {
                     // Faint dots at the grid corners while moving, so the cells are easy to see.
                     if (moving != null) {
                         Canvas(Modifier.matchParentSize()) {
@@ -373,6 +406,20 @@ fun HomeScreen(
                                 },
                             )
                         }
+                    }
+
+                    // Where the app from the drawer will land.
+                    if (carried != null) carryCell?.let { (tc, tr) ->
+                        val shape = RoundedCornerShape(24.dp)
+                        Box(
+                            Modifier
+                                .offset { IntOffset((tc * cellPx).roundToInt(), (tr * cellPx).roundToInt()) }
+                                .size(cell)
+                                .padding(3.dp)
+                                .clip(shape)
+                                .background(p.fg.copy(alpha = 0.10f))
+                                .border(1.5.dp, p.fg2, shape),
+                        )
                     }
 
                     if (moving != null) {

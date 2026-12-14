@@ -101,6 +101,7 @@ fun AppDrawer(
     listState: LazyListState,
     modifier: Modifier = Modifier,
     onFixBlur: () -> Unit = {},
+    appDrag: AppDragState? = null,
 ) {
     val p = LocalPalette.current
     val prefs = vm.prefs
@@ -109,10 +110,13 @@ fun AppDrawer(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val view = LocalView.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var renaming by remember { mutableStateOf<AppEntry?>(null) }
     var sizing by remember { mutableStateOf<AppEntry?>(null) }
 
-    LaunchedEffect(open) {
+    // While an app is being carried out, the drawer keeps its place so the app under your finger stays put.
+    LaunchedEffect(open, appDrag?.active == true) {
+        if (appDrag?.active == true) return@LaunchedEffect
         if (!open) {
             // Clear the search first: the scrolls below can be cut short if the drawer opens again quickly.
             query = ""
@@ -239,6 +243,7 @@ fun AppDrawer(
                             showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.drawerSizeFor(app.key),
                             labelLines = 3,
                             onOpen = { v, r -> launch(app, v, r) },
+                            dragOut = appDrag,
                         ) { close -> menu(app, close) }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) { web() }
@@ -256,7 +261,14 @@ fun AppDrawer(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .combinedClickableCompat(onClick = { launch(app, view, null) }, onLongClick = { menuOpen = true })
+                                    .then(
+                                        if (appDrag != null) Modifier.drawerItemGestures(
+                                            app, appDrag, null,
+                                            onTap = { launch(app, view, null) },
+                                            onHeld = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) },
+                                            onMenu = { menuOpen = true },
+                                        ) else Modifier.combinedClickableCompat(onClick = { launch(app, view, null) }, onLongClick = { menuOpen = true }),
+                                    )
                                     .padding(horizontal = 8.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

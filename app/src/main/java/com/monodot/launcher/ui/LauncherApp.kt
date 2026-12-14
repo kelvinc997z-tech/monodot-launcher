@@ -144,6 +144,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             drawer.snapTo(0f)
         }
     }
+    // An app carried from the drawer: the drawer steps aside so you can drop it on the home screen.
+    val appDrag = remember { AppDragState() }
+    appDrag.onStart = { closeDrawer() }
     fun dragDrawer(deltaFraction: Float) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             drawer.snapTo((drawer.value + deltaFraction).coerceIn(0f, 1f))
@@ -566,6 +569,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         // No stretch effect on home: a leftover stretch would soak up the start of the next swipe.
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
         HomeScreen(
+            appDrag = appDrag,
             vm = vm,
             introKey = introKey,
             nestedScroll = homeScroll,
@@ -646,6 +650,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 gridState = drawerGrid,
                 listState = drawerList,
                 onFixBlur = { askWallpaperAccess() },
+                appDrag = appDrag,
                 onLaunched = { scope.launch { kotlinx.coroutines.delay(250); drawer.snapTo(0f) } },
                 modifier = Modifier
                     // While closed it stays built but parked off screen, so it costs nothing and takes no touches.
@@ -656,6 +661,20 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                         alpha = (d * 1.8f).coerceAtMost(1f)
                     },
             )
+        }
+
+        // The app you're carrying from the drawer, under your finger.
+        appDrag.app?.let { carried ->
+            val iconDp = (56 * prefs.iconScale).dp
+            val half = with(androidx.compose.ui.platform.LocalDensity.current) { iconDp.toPx() / 2f }
+            Box(
+                Modifier.graphicsLayer {
+                    translationX = appDrag.pos.x - half
+                    translationY = appDrag.pos.y - half * 2.4f
+                    scaleX = 1.12f; scaleY = 1.12f
+                    alpha = 0.95f
+                },
+            ) { AppIcon(carried, prefs.iconStyle, prefs.iconShape, iconDp) }
         }
 
         if (screenPrompt) {

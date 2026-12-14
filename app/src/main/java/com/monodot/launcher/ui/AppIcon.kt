@@ -193,6 +193,7 @@ fun AppTile(
     longPress: Boolean = true,
     menuOpen: Boolean? = null,
     onMenuDismiss: () -> Unit = {},
+    dragOut: AppDragState? = null,
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val view = LocalView.current
@@ -213,14 +214,21 @@ fun AppTile(
     Box(modifier, contentAlignment = Alignment.Center) {
         Column(
             Modifier
-                .combinedClickable(
-                    interactionSource = source,
-                    indication = null,
-                    onClick = { onOpen(view, bounds().toScreen(view)) },
-                    onLongClick = if (!longPress) null else ({
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        ownMenu = true
-                    }),
+                .then(
+                    if (dragOut != null && longPress) Modifier.drawerItemGestures(
+                        app, dragOut, source,
+                        onTap = { onOpen(view, bounds().toScreen(view)) },
+                        onHeld = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                        onMenu = { ownMenu = true },
+                    ) else Modifier.combinedClickable(
+                        interactionSource = source,
+                        indication = null,
+                        onClick = { onOpen(view, bounds().toScreen(view)) },
+                        onLongClick = if (!longPress) null else ({
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            ownMenu = true
+                        }),
+                    ),
                 )
                 .padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

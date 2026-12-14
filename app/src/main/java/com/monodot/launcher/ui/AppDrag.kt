@@ -1,0 +1,112 @@
+package com.monodot.launcher.ui
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import com.monodot.launcher.data.AppEntry
+
+/**
+ * An app being carried from the drawer to the home screen. The drawer starts it, the launcher
+ * draws the icon under your finger, and the home screen says where it would land and places it.
+ */
+@Stable
+class AppDragState {
+    var app by mutableStateOf<AppEntry?>(null)
+        private set
+    /** Where the finger is, in window pixels. */
+    var pos by mutableStateOf(Offset.Zero)
+        private set
+
+    /** Called when a drag begins (the launcher closes the drawer). */
+    var onStart: () -> Unit = {}
+    /** Set by the home screen: places the app at the finger's position. */
+    var onDrop: ((AppEntry, Offset) -> Unit)? = null
+
+    val active: Boolean get() = app != null
+
+    fun start(a: AppEntry, at: Offset) { pos = at; app = a; onStart() }
+    fun move(at: Offset) { pos = at }
+    fun drop() {
+        val a = app ?: return
+        runCatching { onDrop?.invoke(a, pos) }
+        app = null
+    }
+    fun cancel() { app = null }
+}
+
+/**
+ * Tap to open, hold and let go for the menu, hold and move to carry the app out of the drawer.
+ * Before the hold, moving the finger lets the list scroll as usual.
+ */
+fun Modifier.drawerItemGestures(
+    app: AppEntry,
+    drag: AppDragState,
+    interaction: MutableInteractionSource?,
+    onTap: () -> Unit,
+    onHeld: () -> Unit,
+    onMenu: () -> Unit,
+): Modifier {
+    val coords = arrayOfNulls<LayoutCoordinates>(1)
+    return this
+        .onPlaced { coords[0] = it }
+        .pointerInput(app.key) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val press = PressInteraction.Press(down.position)
+                interaction?.tryEmit(press)
+                val slop = viewConfiguration.touchSlop
+                fun window(p: Offset): Offset = coords[0]?.takeIf { it.isAttached }?.localToWindow(p) ?: p
+                // Before the hold: a tap, a scroll (someone else's), or the hold itself (null).
+                val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    var outcome = "cancel"
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (ch.isConsumed) break
+                        if (!ch.pressed) { outcome = "tap"; break }
+                        if ((ch.position - down.position).getDistance() > slop) break
+                    }
+                    outcome
+                }
+                if (early != null) {
+                    interaction?.tryEmit(PressInteraction.Release(press))
+                    if (early == "tap") onTap()
+                    return@awaitEachGesture
+                }
+                onHeld()
+                var dragging = false
+                var lifted = false
+                try {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) { lifted = true; break }
+                        ch.consume()
+                        if (!dragging && (ch.position - down.position).getDistance() > slop * 1.5f) {
+                            dragging = true
+                            interaction?.tryEmit(PressInteraction.Release(press))
+                            drag.start(app, window(ch.position))
+                        }
+                        if (dragging) drag.move(window(ch.position))
+                    }
+                } finally {
+                    if (!dragging) interaction?.tryEmit(PressInteraction.Release(press))
+                    when {
+                        dragging && lifted -> drag.drop()
+                        dragging -> drag.cancel()
+                        lifted -> onMenu()
+                    }
+                }
+            }
+        }
+}

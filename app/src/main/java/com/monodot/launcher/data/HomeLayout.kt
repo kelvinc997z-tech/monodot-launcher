@@ -194,6 +194,30 @@ class HomeLayout(private val prefs: Prefs) {
     fun canPlace(id: Long, col: Int, row: Int, w: Int, h: Int, cols: Int): Boolean =
         fits(cellsOf(items, cols, id), col, row, w, h, cols)
 
+    /** The free 1x1 cell closest to [col],[row], within [rows] rows, or null when the screen is full. */
+    fun nearestFree(col: Int, row: Int, cols: Int, rows: Int, except: Long = -1L): Pair<Int, Int>? {
+        val cells = cellsOf(items, cols, except)
+        var best: Pair<Int, Int>? = null
+        var bestD = Int.MAX_VALUE
+        for (r in 0 until rows) for (c in 0 until cols) {
+            if (key(c, r) in cells) continue
+            val d = (c - col) * (c - col) + (r - row) * (r - row)
+            if (d < bestD) { bestD = d; best = c to r }
+        }
+        return best
+    }
+
+    /** Puts an app on the home screen at [col],[row] (moving it there if it's already on home). */
+    fun placeApp(appKey: String, col: Int, row: Int, cols: Int, rows: Int) {
+        val existing = items.firstOrNull { it.appKey == appKey }
+        val spot = nearestFree(col, row, cols, rows, existing?.id ?: -1L)
+        if (existing != null) {
+            if (spot != null) update(existing.id) { it.copy(col = spot.first, row = spot.second) }
+        } else {
+            save(items + HomeItem(nextId(), appKey = appKey, col = spot?.first ?: -1, row = spot?.second ?: -1))
+        }
+    }
+
     fun moveTo(id: Long, col: Int, row: Int, cols: Int): Boolean {
         val it = items.firstOrNull { x -> x.id == id } ?: return false
         if (!canPlace(id, col, row, it.w, it.h, cols)) return false
