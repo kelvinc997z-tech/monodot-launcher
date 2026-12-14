@@ -412,8 +412,16 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
     val notifGone = com.monodot.launcher.system.NotifWatch.removed.intValue
     LaunchedEffect(notifGone) {
-        // With the shade down, the icons are already back and hide when it closes.
-        if (notifGone == 0 || !gapFixApplies() || !iconView.hasWindowFocus()) return@LaunchedEffect
+        if (notifGone == 0 || !gapFixApplies()) return@LaunchedEffect
+        if (!iconView.hasWindowFocus()) {
+            // Cleared from the shade: show the icons behind it for a moment, then hide them again
+            // while it's still down, so they're already gone when it closes.
+            clockBack = true
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StatusIcons.restore(context, prefs) }
+            kotlinx.coroutines.delay(SHADE_SHOW_MS)
+            if (!iconView.hasWindowFocus() && clockBack) hideAfterRedraw()
+            return@LaunchedEffect
+        }
         showClockForRedraw()
         kotlinx.coroutines.delay(450)
         if (iconView.hasWindowFocus()) hideAfterRedraw()
@@ -424,6 +432,11 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (focusLost == 0 || !gapFixApplies()) return@LaunchedEffect
         clockBack = true
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StatusIcons.restore(context, prefs) }
+        // With notification access, any notification cleared later brings them back again,
+        // so they can hide while the shade is still down and be gone the moment it closes.
+        if (!com.monodot.launcher.system.NotifWatch.isEnabled(context)) return@LaunchedEffect
+        kotlinx.coroutines.delay(SHADE_SHOW_MS)
+        if (!iconView.hasWindowFocus() && clockBack) hideAfterRedraw()
     }
     LaunchedEffect(focusBack) {
         if (focusBack == 0 || !clockBack) return@LaunchedEffect
@@ -934,3 +947,6 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
     }
 }
+
+/** How long the status icons stay on behind the notification shade before hiding again. */
+private const val SHADE_SHOW_MS = 700L
