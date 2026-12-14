@@ -414,12 +414,11 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     LaunchedEffect(notifGone) {
         if (notifGone == 0 || !gapFixApplies()) return@LaunchedEffect
         if (!iconView.hasWindowFocus()) {
-            // Cleared from the shade: show the icons behind it for a moment, then hide them again
-            // while it's still down, so they're already gone when it closes.
+            // Cleared from the shade: the row only lays itself out right if the icons are showing as the
+            // shade closes, so they come back behind it now and hide the moment it hands the screen back.
+            // A trip to the shade that clears nothing leaves them hidden the whole time.
             clockBack = true
             kotlinx.coroutines.withContext(StatusIcons.worker) { StatusIcons.restore(context, prefs) }
-            kotlinx.coroutines.delay(SHADE_SHOW_MS)
-            if (!iconView.hasWindowFocus() && clockBack) hideAfterRedraw()
             return@LaunchedEffect
         }
         showClockForRedraw()
@@ -946,5 +945,3 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
 }
 
-/** How long the status icons stay on behind the notification shade before hiding again. */
-private const val SHADE_SHOW_MS = 700L
