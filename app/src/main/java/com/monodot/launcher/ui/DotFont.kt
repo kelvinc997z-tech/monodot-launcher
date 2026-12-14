@@ -6,6 +6,8 @@ package com.monodot.launcher.ui
  */
 object DotFont {
     const val ROWS = 7
+    /** Height used when a line holds Chinese, Japanese or Korean, which need more dots to read. */
+    const val WIDE_ROWS = 12
 
     private fun g(vararg rows: String): Array<BooleanArray> {
         require(rows.size == ROWS)
@@ -69,24 +71,90 @@ object DotFont {
 
     fun has(c: Char): Boolean = glyphs.containsKey(c.uppercaseChar())
 
+    /** Chinese, Japanese and Korean characters (and their full-width punctuation). */
+    fun isWide(c: Char): Boolean {
+        val code = c.code
+        if (code in 0x3000..0x303F || code in 0xFF01..0xFF60) return true
+        return when (Character.UnicodeScript.of(code)) {
+            Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HANGUL, Character.UnicodeScript.BOPOMOFO -> true
+            else -> false
+        }
+    }
+
+    private val wideCache = HashMap<Char, Array<BooleanArray>>()
+
+    /**
+     * Draws a CJK character with the phone's own font at 4x size, then samples it down to a
+     * 12x12 dot grid: a dot is lit when enough of its square is covered by the stroke.
+     */
+    private fun wideGlyph(c: Char): Array<BooleanArray> = synchronized(wideCache) {
+        wideCache.getOrPut(c) {
+            val n = WIDE_ROWS
+            val k = 4
+            val px = n * k
+            val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ALPHA_8)
+            val canvas = android.graphics.Canvas(bmp)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = px * 0.92f
+                textAlign = android.graphics.Paint.Align.CENTER
+                isFakeBoldText = true
+            }
+            val fm = paint.fontMetrics
+            val baseline = px / 2f - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(c.toString(), px / 2f, baseline, paint)
+            val buf = java.nio.ByteBuffer.allocate(bmp.rowBytes * px)
+            bmp.copyPixelsToBuffer(buf)
+            val stride = bmp.rowBytes
+            bmp.recycle()
+            val grid = Array(n) { col ->
+                BooleanArray(n) { row ->
+                    var sum = 0
+                    for (y in 0 until k) for (x in 0 until k) {
+                        sum += buf.get((row * k + y) * stride + col * k + x).toInt() and 0xFF
+                    }
+                    sum / (k * k) > 70
+                }
+            }
+            // Trim empty columns at the sides so characters sit close, like the Latin glyphs.
+            val used = grid.indices.filter { col -> grid[col].any { it } }
+            if (used.isEmpty()) Array(n / 2) { BooleanArray(n) } else grid.sliceArray(used.first()..used.last())
+        }
+    }
+
     fun glyph(c: Char): Array<BooleanArray> = glyphs[c.uppercaseChar()] ?: glyphs.getValue('?')
 
     /** Lays out [text] into a column-major grid of dots, with one blank column between glyphs. */
     fun layout(text: String): DotLayout {
+        val wide = text.any { isWide(it) }
+        val rows = if (wide) WIDE_ROWS else ROWS
+        // Latin glyphs sit on the same baseline as the CJK ones when the two are mixed.
+        val shift = if (wide) 3 else 0
         val cols = ArrayList<BooleanArray>()
         text.forEachIndexed { i, c ->
-            if (i > 0) cols.add(BooleanArray(ROWS))
-            cols.addAll(glyph(c))
+            if (i > 0) cols.add(BooleanArray(rows))
+            if (wide && isWide(c)) {
+                cols.addAll(wideGlyph(c))
+            } else {
+                glyph(c).forEach { col -> cols.add(BooleanArray(rows) { r -> r - shift in col.indices && col[r - shift] }) }
+            }
         }
-        return DotLayout(cols)
+        return DotLayout(cols, rows)
     }
 
-    /** Keeps only characters the font can draw; others become spaces. */
+    /** Keeps only characters the font can draw (including CJK); others become spaces. */
     fun sanitize(text: String): String =
-        text.uppercase().map { if (has(it)) it else ' ' }.joinToString("").trim().replace(Regex(" {2,}"), " ")
+        text.uppercase().map { if (has(it) || isWide(it)) it else ' ' }.joinToString("").trim().replace(Regex(" {2,}"), " ")
+
+    /** Shortens [text] to about [maxColumns] dots wide. */
+    fun fit(text: String, maxColumns: Int): String {
+        var t = text
+        while (t.length > 1 && layout(t).columns > maxColumns) t = t.dropLast(1)
+        return t.trimEnd()
+    }
 }
 
-class DotLayout(private val cols: List<BooleanArray>) {
+class DotLayout(private val cols: List<BooleanArray>, val rows: Int = DotFont.ROWS) {
     val columns: Int get() = cols.size
-    fun isOn(col: Int, row: Int): Boolean = col in cols.indices && cols[col][row]
+    fun isOn(col: Int, row: Int): Boolean = col in cols.indices && row in 0 until rows && cols[col][row]
 }

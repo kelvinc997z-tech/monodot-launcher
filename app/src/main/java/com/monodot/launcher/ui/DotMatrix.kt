@@ -73,16 +73,16 @@ fun DotMatrixText(
     val shape = LocalDotShape.current
     Canvas(
         modifier
-            .size(dotPitch * cols, dotPitch * DotFont.ROWS)
+            .size(dotPitch * cols, dotPitch * layout.rows)
             .semantics { contentDescription = text }
     ) {
         if (cols == 0) return@Canvas
-        val pitch = size.height / DotFont.ROWS
+        val pitch = size.height / layout.rows
         val radius = pitch * dotRatio / 2f
         val p = progress.value
         val prev = previous
         for (c in 0 until cols) {
-            for (r in 0 until DotFont.ROWS) {
+            for (r in 0 until layout.rows) {
                 val now = layout.isOn(c, r)
                 val was = prev?.isOn(c, r) ?: now
                 val level = if (was == now) {

@@ -39,6 +39,8 @@ class Prefs(context: Context) {
     // Appearance
     var themeMode by enumPref("theme", ThemeMode.DARK)
     var accent by enumPref("accent", Accent.RED)
+    /** Take colours from the wallpaper (Android 12 and newer). */
+    var materialYou by boolPref("material_you", false)
     var dotShape by enumPref("dot_shape", DotShape.CIRCLE)
     var showWallpaper by boolPref("show_wallpaper", true)
     var wallpaperDim by floatPref("wallpaper_dim", 0.35f)

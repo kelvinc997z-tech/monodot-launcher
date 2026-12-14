@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -134,7 +135,10 @@ fun SettingsScreen(
                 null -> settingsMenu(vm, onTabChange)
                 SettingsTab.LOOK -> {
                         item { ChoiceRow("Theme", ThemeMode.entries.map { it to it.name.lowercase().replaceFirstChar(Char::titlecase) }, prefs.themeMode) { prefs.themeMode = it } }
-            item {
+            if (android.os.Build.VERSION.SDK_INT >= 31) item {
+                SwitchRow("Material You", prefs.materialYou, "Colours from your wallpaper, for menus, accent and icons") { prefs.materialYou = it }
+            }
+            if (!prefs.materialYou || android.os.Build.VERSION.SDK_INT < 31) item {
                 SettingCard { Column {
                     Text("Accent", color = p.fg, fontSize = 16.sp)
                     Spacer(Modifier.height(10.dp))
@@ -321,7 +325,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.1.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.1.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -375,7 +379,7 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
 private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean> {
     val prefs = vm.prefs
     return when (t) {
-        SettingsTab.LOOK -> "${prefs.themeMode.name.lowercase().replaceFirstChar(Char::titlecase)}, ${prefs.accent.label}" to false
+        SettingsTab.LOOK -> "${prefs.themeMode.name.lowercase().replaceFirstChar(Char::titlecase)}, ${if (prefs.materialYou && android.os.Build.VERSION.SDK_INT >= 31) "Material You" else prefs.accent.label}" to false
         SettingsTab.WALLPAPER -> (if (prefs.showWallpaper) "Shown" else "Hidden") to false
         SettingsTab.ICONS -> prefs.iconStyle.label to false
         SettingsTab.HOME -> "${prefs.homeColumns} columns" to false
@@ -423,7 +427,7 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = vm.prefs
-    val accent = prefs.accent.argb.toInt()
+    val accent = LocalPalette.current.accent.toArgb()
     val previews by produceState<Map<StockWallpaper, ImageBitmap>>(emptyMap(), accent) {
         val (sw, sh) = StockWallpaper.screenSize(context)
         val w = 240

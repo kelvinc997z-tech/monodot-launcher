@@ -36,6 +36,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.monodot.launcher.data.DrawerLayout
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.IntOffset
@@ -131,6 +134,16 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
     }
 
+    // Letting go after pulling the open drawer down: close unless it was clearly pushed back up.
+    fun closeOrReopen(velocityY: Float) {
+        val v = (-velocityY / heightPx).coerceIn(-8f, 8f)
+        when {
+            velocityY < -400f -> openDrawer(velocity = v)
+            velocityY > 150f || drawer.value < 0.88f -> closeDrawer(velocity = v.coerceAtMost(0f))
+            else -> openDrawer(velocity = v.coerceAtLeast(0f))
+        }
+    }
+
     fun runSwipe(action: SwipeAction) {
         when (action) {
             SwipeAction.DRAWER -> openDrawer()
@@ -181,10 +194,20 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
     }
 
+    val drawerGrid = rememberLazyGridState()
+    val drawerList = rememberLazyListState()
     val drawerScroll = remember {
         object : NestedScrollConnection {
             var dragging = false
+            fun listAtTop() = if (prefs.drawerLayout == DrawerLayout.GRID) !drawerGrid.canScrollBackward else !drawerList.canScrollBackward
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Already at the top of the list: a pull down moves the drawer straight away,
+                // before the list or its stretch effect can take any of it.
+                if (source == NestedScrollSource.UserInput && available.y > 0f && (dragging || listAtTop())) {
+                    dragging = true
+                    dragDrawer(-available.y / heightPx)
+                    return Offset(0f, available.y)
+                }
                 if (dragging && source == NestedScrollSource.UserInput && available.y < 0f && drawer.value < 1f) {
                     dragDrawer(-available.y / heightPx)
                     return Offset(0f, available.y)
@@ -202,7 +225,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (dragging) {
                     dragging = false
-                    settleDrawer(available.y)
+                    closeOrReopen(available.y)
                     return available
                 }
                 return Velocity.Zero
@@ -397,7 +420,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 focusKey = searchFocusKey,
                 nestedScroll = drawerScroll,
                 onHeaderDrag = { dragDrawer(-it / heightPx) },
-                onHeaderDragStop = { settleDrawer(it) },
+                onHeaderDragStop = { closeOrReopen(it) },
+                gridState = drawerGrid,
+                listState = drawerList,
                 onLaunched = { scope.launch { kotlinx.coroutines.delay(250); drawer.snapTo(0f) } },
                 modifier = Modifier
                     // While closed it stays built but parked off screen, so it costs nothing and takes no touches.

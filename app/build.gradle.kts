@@ -12,8 +12,20 @@ android {
         applicationId = "com.monodot.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.1.1"
+        versionCode = 5
+        versionName = "2.1.2"
+    }
+
+    // A fixed signing key, so every new build installs over the old one.
+    // The build server makes it once and keeps it; it never leaves GitHub.
+    val keyFile = System.getenv("MONODOT_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (keyFile != null) create("monodot") {
+            storeFile = keyFile
+            storePassword = System.getenv("MONODOT_KEY_PASSWORD")
+            keyAlias = "monodot"
+            keyPassword = System.getenv("MONODOT_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
@@ -23,7 +35,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // Signed with the debug key so the release APK installs without extra setup.
             // Replace with your own signing config before publishing anywhere.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("monodot") ?: signingConfigs.getByName("debug")
         }
     }
 

@@ -19,8 +19,27 @@ jobs:
       # GitHub's Ubuntu runners come with the Android SDK installed (ANDROID_HOME).
       # Release build: optimised by R8 and shipped with Compose's precompiled profiles,
       # which makes scrolling and animations much smoother than a debug build.
+      # The signing key is made on the first build and then kept in the build cache,
+      # so every APK has the same signature and installs over the previous one.
+      - name: Restore signing key
+        id: signkey
+        uses: actions/cache@v4
+        with:
+          path: ~/.monodot-signing
+          key: monodot-signing-key-v1
+      - name: Create signing key (first build only)
+        if: steps.signkey.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.monodot-signing
+          openssl rand -hex 24 > ~/.monodot-signing/password
+          PW=$(cat ~/.monodot-signing/password)
+          keytool -genkeypair -keystore ~/.monodot-signing/monodot.jks -storetype PKCS12 -alias monodot \
+            -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=Monodot"
       - name: Build release APK
-        run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+        run: |
+          export MONODOT_KEYSTORE=$HOME/.monodot-signing/monodot.jks
+          export MONODOT_KEY_PASSWORD=$(cat ~/.monodot-signing/password)
+          chmod +x gradlew && ./gradlew --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: monodot-launcher

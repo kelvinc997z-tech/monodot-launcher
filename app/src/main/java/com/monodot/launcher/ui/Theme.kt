@@ -33,6 +33,8 @@ data class Palette(
     val line: Color,
     val accent: Color,
     val onAccent: Color,
+    /** Colour of dot and simple icons. Plain foreground, or a wallpaper tone with Material You. */
+    val icon: Color = fg,
 ) {
     /** Colour of lit-but-off dots. */
     val dotOff: Color get() = fg.copy(alpha = if (isDark) 0.13f else 0.12f)
@@ -51,6 +53,34 @@ fun palette(dark: Boolean, accent: Color): Palette {
         card = Color(0xFFFFFFFF), cardHigh = Color(0xFFE9E9E9), line = Color(0xFFDADADA),
         accent = if (accent == Color.White) Color.Black else accent, onAccent = if (accent == Color.White) Color.White else onAccent,
     )
+}
+
+/**
+ * Material You: the same layout of colours, but taken from the tones Android picks from the
+ * wallpaper. Surfaces get a soft tint, text stays near black or white, and icons use the accent tones.
+ */
+@androidx.annotation.RequiresApi(31)
+fun dynamicPalette(context: android.content.Context, dark: Boolean): Palette {
+    fun c(id: Int) = Color(context.getColor(id))
+    return if (dark) {
+        val accent = c(android.R.color.system_accent1_200)
+        Palette(
+            isDark = true,
+            bg = c(android.R.color.system_neutral1_900), fg = c(android.R.color.system_neutral1_50), fg2 = c(android.R.color.system_neutral2_200),
+            fg3 = c(android.R.color.system_neutral2_400), card = c(android.R.color.system_neutral2_800), cardHigh = c(android.R.color.system_neutral2_700),
+            line = c(android.R.color.system_neutral2_700), accent = accent, onAccent = c(android.R.color.system_accent1_800),
+            icon = c(android.R.color.system_accent1_100),
+        )
+    } else {
+        val accent = c(android.R.color.system_accent1_600)
+        Palette(
+            isDark = false,
+            bg = c(android.R.color.system_neutral1_50), fg = c(android.R.color.system_neutral1_900), fg2 = c(android.R.color.system_neutral2_700),
+            fg3 = c(android.R.color.system_neutral2_500), card = c(android.R.color.system_accent2_100), cardHigh = c(android.R.color.system_neutral2_100),
+            line = c(android.R.color.system_neutral2_200), accent = accent, onAccent = c(android.R.color.system_accent1_0),
+            icon = c(android.R.color.system_accent1_700),
+        )
+    }
 }
 
 private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
@@ -75,7 +105,13 @@ fun isDarkTheme(prefs: Prefs): Boolean = when (prefs.themeMode) {
 fun MonodotTheme(prefs: Prefs, content: @Composable () -> Unit) {
     val dark = isDarkTheme(prefs)
     val accent = Color(prefs.accent.argb)
-    val p = remember(dark, accent) { palette(dark, accent) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // The configuration changes when the wallpaper colours do, so this picks up a new wallpaper.
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val you = prefs.materialYou && android.os.Build.VERSION.SDK_INT >= 31
+    val p = remember(dark, accent, you, config) {
+        if (you) runCatching { dynamicPalette(context, dark) }.getOrElse { palette(dark, accent) } else palette(dark, accent)
+    }
     val scheme = if (dark) darkColorScheme(
         primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.fg,
         surface = p.card, onSurface = p.fg, surfaceVariant = p.cardHigh, onSurfaceVariant = p.fg2,

@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -83,7 +85,7 @@ fun filterApps(apps: List<AppEntry>, query: String): List<AppEntry> {
     }.sortedBy { it.first }.map { it.second }
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawer(
     vm: LauncherViewModel,
@@ -93,6 +95,8 @@ fun AppDrawer(
     onHeaderDrag: (Float) -> Unit,
     onHeaderDragStop: (Float) -> Unit,
     onLaunched: () -> Unit,
+    gridState: LazyGridState,
+    listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
@@ -104,8 +108,6 @@ fun AppDrawer(
     val view = LocalView.current
     var renaming by remember { mutableStateOf<AppEntry?>(null) }
 
-    val gridState = rememberLazyGridState()
-    val listState = rememberLazyListState()
     LaunchedEffect(open) {
         if (!open) {
             gridState.scrollToItem(0)
@@ -129,10 +131,13 @@ fun AppDrawer(
         onLaunched()
     }
 
+    val headerDrag = rememberDraggableState { onHeaderDrag(it) }
+
     val search: @Composable () -> Unit = {
         Row(
             Modifier
                 .fillMaxWidth()
+                .draggable(headerDrag, Orientation.Vertical, onDragStopped = { onHeaderDragStop(it) })
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .clip(RoundedCornerShape(50))
                 .background(p.card)
@@ -172,7 +177,6 @@ fun AppDrawer(
         if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
     }
 
-    val headerDrag = rememberDraggableState { onHeaderDrag(it) }
 
     Column(
         modifier
@@ -209,6 +213,8 @@ fun AppDrawer(
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
+          // No stretch at the ends: at the top, a pull down belongs to the drawer itself.
+          CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
             if (prefs.drawerLayout == DrawerLayout.GRID) {
                 val cols = prefs.drawerColumns.coerceIn(3, 6)
                 LazyVerticalGrid(
@@ -254,6 +260,7 @@ fun AppDrawer(
                     item { web() }
                 }
             }
+          }
         }
         if (prefs.drawerSearchBottom) search()
     }

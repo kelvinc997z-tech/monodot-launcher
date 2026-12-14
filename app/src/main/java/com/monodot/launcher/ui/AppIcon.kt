@@ -88,7 +88,7 @@ fun AppIcon(app: AppEntry, style: IconStyle, shape: IconShape, size: Dp, modifie
             modifier = Modifier.size(size * inner),
             colorFilter = when {
                 style == IconStyle.GREYSCALE && !app.source.fixed -> greyscale
-                app.tintable -> ColorFilter.tint(p.fg)
+                app.tintable -> ColorFilter.tint(p.icon)
                 else -> null
             },
             filterQuality = FilterQuality.Medium,
@@ -101,7 +101,7 @@ fun AppIcon(app: AppEntry, style: IconStyle, shape: IconShape, size: Dp, modifie
 fun AppLabel(text: String, font: LabelFont, sizeSp: Float, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Center) {
     val p = LocalPalette.current
     if (font == LabelFont.DOTS) {
-        val clean = DotFont.sanitize(text).take(9)
+        val clean = remember(text) { DotFont.sanitize(text).let { if (it.any(DotFont::isWide)) DotFont.fit(it, 52) else it.take(9) } }
         Box(modifier, contentAlignment = Alignment.Center) {
             DotMatrixText(clean, dotPitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f).dp, color = p.fg)
         }

@@ -55,6 +55,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.clickable
+import com.monodot.launcher.ui.widgets.Sprites
+import com.monodot.launcher.ui.widgets.DotSprite
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.clip
@@ -158,7 +166,14 @@ fun HomeScreen(
         val gridRows = max(fitRows, usedRows)
         val placedNow by rememberUpdatedState(placed)
         val gridRowsNow by rememberUpdatedState(gridRows)
-        var menuAt by remember { mutableStateOf<Offset?>(null) }
+        var optionsOpen by remember { mutableStateOf(false) }
+        var wallpaperChoice by remember { mutableStateOf(false) }
+        val options = remember { Animatable(0f) }
+        LaunchedEffect(optionsOpen) {
+            if (!optionsOpen) wallpaperChoice = false
+            options.animateTo(if (optionsOpen) 1f else 0f, spring(0.9f, 700f))
+        }
+        LaunchedEffect(movingId) { if (movingId != null) optionsOpen = false }
 
         // ---- moving state ----
         val moving = placed.firstOrNull { it.item.id == movingId }
@@ -188,6 +203,13 @@ fun HomeScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                // The home screen steps back a little while the options row is showing.
+                .graphicsLayer {
+                    val o = options.value
+                    val k = 1f - 0.08f * o
+                    scaleX = k; scaleY = k
+                    transformOrigin = TransformOrigin(0.5f, 0.35f)
+                }
                 .nestedScroll(nestedScroll)
                 .verticalScroll(rememberScrollState()),
         ) {
@@ -199,7 +221,10 @@ fun HomeScreen(
                         if (movingId != null) detectTapGestures(onTap = { exitMove() })
                         else detectTapGestures(
                             onDoubleTap = { onDoubleTap() },
-                            onLongPress = { menuAt = it },
+                            onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                optionsOpen = true
+                            },
                         )
                     }
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
@@ -377,21 +402,86 @@ fun HomeScreen(
             }
         }
 
-        // Long-press on empty space.
-        val at = menuAt
-        if (at != null) {
-            Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
-                MonoMenu(true, { menuAt = null }) {
-                    MenuItem("Add widget") { menuAt = null; onAddWidget() }
-                    MenuItem("Monodot wallpapers") { menuAt = null; onOpenWallpapers() }
-                    MenuItem("Phone wallpapers") {
-                        menuAt = null
-                        context.startSafely(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+        // Long-press on empty space: a row of options at the bottom, like most launchers.
+        if (optionsOpen || options.value > 0f) {
+            BackHandler(optionsOpen) { optionsOpen = false }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = options.value }
+                    .background(Color.Black.copy(alpha = 0.25f))
+                    .pointerInput(Unit) { detectTapGestures { optionsOpen = false } },
+            )
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val o = options.value
+                        alpha = o
+                        translationY = (1f - o) * 60.dp.toPx()
                     }
-                    MenuItem("Launcher settings") { menuAt = null; onOpenSettings() }
+                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AnimatedVisibility(wallpaperChoice, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                    Column(
+                        Modifier
+                            .padding(bottom = 12.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(p.cardHigh)
+                            .padding(6.dp),
+                    ) {
+                        OptionRow("Monodot", "Wallpapers made for this launcher, with preview") {
+                            optionsOpen = false; onOpenWallpapers()
+                        }
+                        OptionRow("Phone wallpapers", "Your photos and the wallpapers on your phone") {
+                            optionsOpen = false
+                            context.startSafely(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OptionTile(Sprites.PICTURE, "Wallpapers", wallpaperChoice, Modifier.weight(1f)) { wallpaperChoice = !wallpaperChoice }
+                    OptionTile(Sprites.WIDGETS, "Widgets", false, Modifier.weight(1f)) { optionsOpen = false; onAddWidget() }
+                    OptionTile(Sprites.GEAR, "Settings", false, Modifier.weight(1f)) { optionsOpen = false; onOpenSettings() }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OptionTile(sprite: List<String>, label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (active) p.fg else p.cardHigh)
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        DotSprite(sprite, if (active) p.bg else p.fg, Modifier.size(22.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = if (active) p.bg else p.fg, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun OptionRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(title, color = p.fg, fontSize = 15.sp)
+        Text(subtitle, color = p.fg3, fontSize = 12.sp)
     }
 }
 

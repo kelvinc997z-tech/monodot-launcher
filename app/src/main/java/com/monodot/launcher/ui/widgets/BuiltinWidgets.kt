@@ -183,8 +183,9 @@ private fun Label(text: String, size: TextUnit, color: Color = LocalW.current.fg
 /** Dot text scaled to fit [maxW] x [maxH]. */
 @Composable
 private fun FitDots(text: String, maxW: Dp, maxH: Dp, color: Color = LocalW.current.fg, maxPitch: Dp = 12.dp, animate: Boolean = true) {
-    val cols = remember(text) { DotFont.layout(text).columns.coerceAtLeast(1) }
-    val pitch = min(min(maxW / cols, maxH / DotFont.ROWS), maxPitch)
+    val laid = remember(text) { DotFont.layout(text) }
+    val cols = laid.columns.coerceAtLeast(1)
+    val pitch = min(min(maxW / cols, maxH / laid.rows), maxPitch)
     DotMatrixText(text, dotPitch = pitch, color = color, animate = animate)
 }
 
