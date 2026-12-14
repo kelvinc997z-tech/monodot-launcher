@@ -360,9 +360,15 @@ fun HomeScreen(
                                 },
                                 onHoldDrag = { d -> scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + d) } },
                                 onHoldMenu = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                                onHoldEnd = { moved ->
-                                    if (moved) dropAt(pl.item.id, thenExit = true)
-                                    else { dragging = false; exitMove() }
+                                onHoldEnd = { moved, menuShown ->
+                                    // Widgets stay picked up after you let go, so you can resize them or move them again.
+                                    // Apps settle straight away, and an open menu takes over from the move.
+                                    val stay = !pl.item.isApp && !menuShown
+                                    when {
+                                        moved -> dropAt(pl.item.id, thenExit = !stay)
+                                        stay -> dragging = false
+                                        else -> { dragging = false; exitMove() }
+                                    }
                                 },
                             )
                         }
@@ -594,7 +600,7 @@ private fun PlacedItem(
     onHoldStart: () -> Unit,
     onHoldDrag: (Offset) -> Unit,
     onHoldMenu: () -> Unit,
-    onHoldEnd: (moved: Boolean) -> Unit,
+    onHoldEnd: (moved: Boolean, menuShown: Boolean) -> Unit,
 ) {
     val density = LocalDensity.current
     val offset = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
@@ -619,7 +625,7 @@ private fun PlacedItem(
                 onDrag = { holdDrag(it) },
                 onMenu = { menu = true; holdMenu() },
                 onMenuClose = { menu = false },
-                onRelease = { holdEnd(it) },
+                onRelease = { holdEnd(it, menu) },
             )
             // Animated values are read only here, at draw time, so the screen never rebuilds per frame.
             .graphicsLayer {

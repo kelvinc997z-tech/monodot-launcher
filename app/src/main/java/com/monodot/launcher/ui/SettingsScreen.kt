@@ -224,7 +224,7 @@ fun SettingsScreen(
 
             item {
                 Text(
-                    "Hold an app or widget and choose Move to drag it anywhere. Widgets resize from the dot in their corner.",
+                    "Hold an app or widget for a moment to pick it up and drag it. Widgets stay picked up when you let go, so you can resize them from the dot in their corner. Keep holding still for the menu.",
                     color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                 )
             }
@@ -332,7 +332,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.3.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
