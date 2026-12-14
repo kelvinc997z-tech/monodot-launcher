@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Monodot</string>
+    <string name="app_name">Monodot Test</string>
     <string name="lock_service_label">Monodot</string>
     <string name="lock_service_description">Lets you double tap the Monodot home screen to turn the screen off, and lets the app drawer blur your wallpaper. For the blur, Monodot takes a small picture of its own home screen while it is showing. The picture stays on your phone, is never saved or sent anywhere, and no other app is ever captured.</string>
     <string name="live_wallpaper_label">Monodot dots</string>
