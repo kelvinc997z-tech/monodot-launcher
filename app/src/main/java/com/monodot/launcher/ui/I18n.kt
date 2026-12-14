@@ -35,6 +35,11 @@ object I18n {
     fun t(s: String): String = if (lang == "id") ID[s] ?: s else s
 
     private val ID: Map<String, String> = hashMapOf(
+        "Refresh rate" to "Kecepatan refresh",
+        "Adaptive" to "Adaptif",
+        "Standard" to "Standar",
+        "Your phone's highest rate while you touch, scroll or swipe, then 60 Hz once nothing moves" to "Kecepatan tertinggi ponsel saat kamu menyentuh, menggulir, atau mengusap, lalu 60 Hz saat tidak ada yang bergerak",
+        "Stays at 60 Hz, which saves the most battery" to "Tetap di 60 Hz, paling hemat baterai",
         "%d columns" to "%d kolom",
         "Dark" to "Gelap",
         "System follows your phone's language" to "Sistem mengikuti bahasa ponsel kamu",

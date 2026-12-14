@@ -46,6 +46,8 @@ class Prefs(context: Context) {
     var appFont by enumPref("app_font", com.monodot.launcher.ui.FontChoice.SYSTEM)
     /** "dots", "app" or a FontChoice name; each widget can choose its own. */
     var widgetFont by stringPref("widget_font", "app")
+    /** "adaptive" or "standard" (60 Hz). */
+    var refreshMode by stringPref("refresh_mode", "adaptive")
     /** "system" follows the phone, or "en" or "id". */
     var language by stringPref("language", "system")
     var showWallpaper by boolPref("show_wallpaper", true)

@@ -163,6 +163,13 @@ fun SettingsScreen(
                     prefs.appFont = FontChoice.valueOf(it)
                 }
             }
+            item {
+                ChoiceRow(
+                    "Refresh rate", listOf("adaptive" to "Adaptive", "standard" to "Standard"), prefs.refreshMode,
+                    if (prefs.refreshMode == "adaptive") "Your phone's highest rate while you touch, scroll or swipe, then 60 Hz once nothing moves"
+                    else "Stays at 60 Hz, which saves the most battery",
+                ) { prefs.refreshMode = it }
+            }
             item { SectionTitle("Wallpaper on home") }
             item { SwitchRow("Show wallpaper", prefs.showWallpaper) { prefs.showWallpaper = it } }
             if (prefs.showWallpaper) item {

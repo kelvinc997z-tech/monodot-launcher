@@ -362,6 +362,22 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // A quick blink of the clock leaves the row half moved, so the clock stays up for a proper moment,
     // the same way it does while the drawer is open, which always lays the row out right.
     val iconView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(prefs.refreshMode) {
+        com.monodot.launcher.system.RefreshRate.mode = prefs.refreshMode
+        (context as? android.app.Activity)?.let { a ->
+            com.monodot.launcher.system.RefreshRate.apply(a)
+            com.monodot.launcher.system.RefreshRate.touched(a)
+        }
+    }
+    // A fast fling in the drawer keeps going after the finger lifts, so the high rate stays on until it stops.
+    val drawerScrolling = drawerGrid.isScrollInProgress || drawerList.isScrollInProgress
+    LaunchedEffect(drawerScrolling) {
+        val a = context as? android.app.Activity ?: return@LaunchedEffect
+        while (drawerScrolling) {
+            com.monodot.launcher.system.RefreshRate.touched(a)
+            kotlinx.coroutines.delay(500)
+        }
+    }
     var focusBack by remember { mutableIntStateOf(0) }
     var focusLost by remember { mutableIntStateOf(0) }
     // True while the clock is back on for a redraw and waits to be hidden again.
