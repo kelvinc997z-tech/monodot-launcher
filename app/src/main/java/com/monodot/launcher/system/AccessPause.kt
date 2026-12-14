@@ -21,7 +21,7 @@ object AccessPause {
         private set
 
     /** True when accessibility stays off on home as well, and comes on only when it's needed. */
-    fun onDemand(context: Context, prefs: Prefs) = prefs.accessPause && prefs.accessOnDemand && StatusIcons.canWrite(context)
+    fun onDemand(context: Context, prefs: Prefs) = prefs.accessPause && StatusIcons.canWrite(context)
 
     /** Reads whether Monodot left the service off, after the launcher restarts. */
     fun sync(prefs: Prefs) { paused = prefs.sp.getBoolean(PAUSED, false) }

@@ -296,16 +296,10 @@ fun SettingsScreen(
                 SettingsTab.PERMISSIONS -> {
                         item {
                             SwitchRow(
-                                "Accessibility off while apps are open", prefs.accessPause,
-                                "Banking apps won't open while a launcher has accessibility on. This turns it off as you open an app and back on when you're home.",
-                            ) { prefs.accessPause = it }
-                        }
-                        if (prefs.accessPause) item {
-                            SwitchRow(
-                                "Only when needed", prefs.accessOnDemand,
-                                "Keeps it off on the home screen too, so apps open straight away. Double tap to lock switches it on for a moment first.",
+                                "Accessibility only when needed", prefs.accessPause,
+                                "Banking apps won't open while a launcher has accessibility on. This keeps it off, so apps open straight away, and switches it on for a moment when you double tap to lock or the drawer blur needs a fresh picture.",
                             ) {
-                                prefs.accessOnDemand = it
+                                prefs.accessPause = it
                                 if (!it) com.monodot.launcher.system.AccessPause.resume(context, prefs)
                             }
                         }
