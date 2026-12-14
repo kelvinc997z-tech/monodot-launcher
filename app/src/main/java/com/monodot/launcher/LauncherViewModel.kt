@@ -168,38 +168,45 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun launch(app: AppEntry, view: View?, bounds: Rect?) {
         // Put the status bar back before another app shows, not after.
         com.monodot.launcher.system.StatusIcons.restore(context, prefs)
-        // The blur goes fully off before the app starts too.
-        com.monodot.launcher.ui.BlurState.beforeLaunch()
         // Accessibility goes off before the app starts, so it never sees it on; give Android a moment to let go of it.
         val paused = com.monodot.launcher.system.AccessPause.pause(context, prefs)
         if (paused || (prefs.accessPause && com.monodot.launcher.system.LockService.isConnected)) {
+            // Cover the wait with the launcher's own opening, then fade the app in over it.
+            // The blur switches off once the panel covers the screen, so you don't see it drop.
+            com.monodot.launcher.ui.LaunchCover.start(bounds)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ com.monodot.launcher.ui.BlurState.beforeLaunch() }, 200)
             // Wait until Android has really let go of the service, not a fixed guess, then a little more.
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             val start = android.os.SystemClock.uptimeMillis()
             val check = object : Runnable {
                 override fun run() {
                     val waited = android.os.SystemClock.uptimeMillis() - start
-                    if (com.monodot.launcher.system.LockService.isConnected && waited < 2000) handler.postDelayed(this, 40)
-                    else handler.postDelayed({ open(app, view, bounds) }, 150)
+                    if ((com.monodot.launcher.system.LockService.isConnected && waited < 2000) || waited < 220) handler.postDelayed(this, 40)
+                    else handler.postDelayed({ open(app, view, bounds, fade = true) }, 120)
                 }
             }
             handler.post(check)
             return
         }
+        // The blur goes fully off before the app starts too.
+        com.monodot.launcher.ui.BlurState.beforeLaunch()
         open(app, view, bounds)
     }
 
-    private fun open(app: AppEntry, view: View?, bounds: Rect?) {
+    private fun open(app: AppEntry, view: View?, bounds: Rect?, fade: Boolean = false) {
         if (prefs.plainLaunch && app.user == Process.myUserHandle()) {
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(app.component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            runCatching { context.startActivity(intent) }
+            val fadeIn = if (fade) ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle() else null
+            runCatching { context.startActivity(intent, fadeIn) }
                 .onFailure { android.widget.Toast.makeText(context, "Couldn't open ${app.label}", android.widget.Toast.LENGTH_SHORT).show() }
             return
         }
-        val opts = if (view != null && bounds != null && view.isAttachedToWindow) {
+        val opts = if (fade) {
+            ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
+        } else if (view != null && bounds != null && view.isAttachedToWindow) {
             val loc = IntArray(2)
             view.getLocationOnScreen(loc)
             ActivityOptions.makeScaleUpAnimation(

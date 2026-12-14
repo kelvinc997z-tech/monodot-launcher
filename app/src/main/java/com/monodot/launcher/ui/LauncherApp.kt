@@ -359,6 +359,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) applyStatusIcons()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        LaunchCover.clear()
         // With the drawer still open, accessibility stays off until it closes.
         if (drawer.value <= 0.005f) com.monodot.launcher.system.AccessPause.resume(context, prefs)
         BlurState.paused = false
@@ -376,6 +377,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         introKey++
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        LaunchCover.clear()
         runCatching { vm.widgetHost.stopListening() }
         scope.launch { drawer.snapTo(0f) }
         editing = null
@@ -696,7 +698,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 listState = drawerList,
                 onFixBlur = { askWallpaperAccess() },
                 appDrag = appDrag,
-                onLaunched = { scope.launch { kotlinx.coroutines.delay(250); drawer.snapTo(0f) } },
+                // The drawer closes once the app is fully over it (ON_STOP), so home never flashes in between.
+                onLaunched = { if (!LaunchCover.showing) scope.launch { kotlinx.coroutines.delay(250); drawer.snapTo(0f) } },
                 modifier = Modifier
                     // While closed it stays built but parked off screen, so it costs nothing and takes no touches.
                     .offset { IntOffset(0, if (drawerShown) 0 else 1_000_000) }
@@ -788,6 +791,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 onClose = { pickerOpen = false },
             )
         }
+
+        LaunchCoverLayer()
 
         if (showOnboarding && vm.loaded) {
             Onboarding(onSetDefault = { requestDefault() }, onLater = { prefs.onboardingDone = true })
