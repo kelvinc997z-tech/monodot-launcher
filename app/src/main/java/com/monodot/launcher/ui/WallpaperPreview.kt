@@ -124,6 +124,24 @@ fun WallpaperPreview(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        // Some phones place this full-screen preview below the status bar, so its bottom runs off the screen.
+        // Measure how much is hidden and lift the buttons by that much.
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        var hiddenPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        androidx.compose.runtime.DisposableEffect(dialogView) {
+            val root = dialogView.rootView
+            fun measure() {
+                val loc = IntArray(2)
+                root.getLocationOnScreen(loc)
+                val screenH = screenHeightPx(context)
+                val hidden = (loc[1] + root.height - screenH).coerceAtLeast(0)
+                if (hidden != hiddenPx) hiddenPx = hidden
+            }
+            val l = android.view.ViewTreeObserver.OnGlobalLayoutListener { measure() }
+            root.viewTreeObserver.addOnGlobalLayoutListener(l)
+            root.post { measure() }
+            onDispose { runCatching { root.viewTreeObserver.removeOnGlobalLayoutListener(l) } }
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -233,7 +251,7 @@ fun WallpaperPreview(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .onSizeChanged { controlsPx = it.height }
-                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = with(density) { navPx.toDp() } + 28.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = with(density) { (navPx + hiddenPx).toDp() } + 44.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (!withHome) {
@@ -322,5 +340,16 @@ private fun MockHome(vm: LauncherViewModel, bottomGap: androidx.compose.ui.unit.
                 contentAlignment = Alignment.CenterStart,
             ) { Text("Search", color = p.fg3, fontSize = 15.sp, modifier = Modifier.padding(start = 20.dp)) }
         }
+    }
+}
+
+/** The full height of the screen in pixels, bars included. */
+private fun screenHeightPx(context: android.content.Context): Int {
+    val wm = context.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
+    return if (android.os.Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.height()
+    else {
+        val m = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
+        m.heightPixels
     }
 }
