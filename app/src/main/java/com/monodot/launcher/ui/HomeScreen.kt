@@ -269,18 +269,23 @@ fun HomeScreen(
             derivedStateOf {
                 val d = appDrag
                 if (d?.app == null) null else cellUnder(d.pos)?.let { (c, r) ->
-                    vm.layout.nearestFree(c, r, cols, gridRowsNow, vm.layout.items.firstOrNull { it.appKey == d.app?.key }?.id ?: -1L)
+                    val occ = vm.layout.occupantAt(c, r, cols)
+                    if (occ != null && (occ.isFolder || (occ.isApp && occ.appKey != d.app?.key))) occ.col to occ.row
+                    else vm.layout.nearestFree(c, r, cols, gridRowsNow, vm.layout.items.firstOrNull { it.appKey == d.app?.key }?.id ?: -1L)
                 }
             }
         }
         if (appDrag != null) DisposableEffect(appDrag, cols, cellPx) {
             appDrag.onDrop = { app, at ->
                 val (c, r) = cellUnder(at) ?: (0 to max(gridRowsNow - 1, 0))
-                vm.layout.placeApp(app.key, c, r, cols, gridRowsNow)
+                val occ = vm.layout.occupantAt(c, r, cols)
+                if (occ != null && (occ.isFolder || (occ.isApp && occ.appKey != app.key))) vm.layout.mergeInto(app.key, occ)
+                else vm.layout.placeApp(app.key, c, r, cols, gridRowsNow)
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }
             onDispose { appDrag.onDrop = null }
         }
+        var openFolder by remember { mutableStateOf<Long?>(null) }
         var optionsOpen by remember { mutableStateOf(false) }
         var wallpaperChoice by remember { mutableStateOf(false) }
         val options = remember { Animatable(0f) }
@@ -328,6 +333,21 @@ fun HomeScreen(
 
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
         fun dropAt(id: Long, thenExit: Boolean) {
+            // Let go on another app or a folder: make a folder, or add to it.
+            run {
+                val cur = placedNow.firstOrNull { it.item.id == id } ?: return@run
+                val key = cur.item.appKey ?: return@run
+                if (!dragging) return@run
+                val (tc, tr) = targetCell(cur)
+                val occ = vm.layout.occupantAt(tc, tr, cols, id) ?: return@run
+                if (!occ.isApp && !occ.isFolder) return@run
+                dragging = false
+                onMovingChange(null)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero) }
+                vm.layout.mergeInto(key, occ)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                return
+            }
             if (dragging && finger.value.y < trashPx) {
                 // Let go over the trash: take it off the home screen.
                 dragging = false
@@ -426,6 +446,7 @@ fun HomeScreen(
                                 },
                                 onHoldDrag = { d -> scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + d) } },
                                 onHoldMenu = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                onOpenFolder = { openFolder = it },
                                 onHoldEnd = { moved, menuShown ->
                                     // Widgets stay picked up after you let go, so you can resize them or move them again.
                                     // Apps settle straight away, and an open menu takes over from the move.
@@ -462,7 +483,17 @@ fun HomeScreen(
                             val (tc, tr) = if (dragging) (dropCell ?: (m.col to m.row)) else m.col to m.row
                             val (tw, th) = if (resizing) (dropSize ?: (m.w to m.h)) else m.w to m.h
                             val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols)
-                            Box(
+                            val merge = dragging && m.item.isApp &&
+                                vm.layout.occupantAt(tc, tr, cols, m.item.id)?.let { it.isApp || it.isFolder } == true
+                            if (merge) Box(
+                                Modifier
+                                    .offset { IntOffset((tc * cellPx).roundToInt(), (tr * cellPx).roundToInt()) }
+                                    .size(cell)
+                                    .padding(1.dp)
+                                    .clip(shape)
+                                    .background(p.fg.copy(alpha = 0.22f))
+                                    .border(2.5.dp, p.fg, shape),
+                            ) else Box(
                                 Modifier
                                     .offset { IntOffset((tc * cellPx).roundToInt(), (tr * cellPx).roundToInt()) }
                                     .size(cell * tw, cell * th)
@@ -558,6 +589,11 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+
+        // An open folder, over the home screen.
+        openFolder?.let { fid ->
+            FolderPanel(fid, vm, cols, gridRows, onClose = { openFolder = null })
         }
 
         // A bar at the top while moving.
@@ -703,6 +739,7 @@ private fun PlacedItem(
     onHoldDrag: (Offset) -> Unit,
     onHoldMenu: () -> Unit,
     onHoldEnd: (moved: Boolean, menuShown: Boolean) -> Unit,
+    onOpenFolder: (Long) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val offset = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
@@ -722,8 +759,9 @@ private fun PlacedItem(
             .offset { offset }
             .size(cell * pl.w, cell * pl.h)
             // Read before the item moves with the finger, so drag distances are measured on the screen, not on the item.
+            // Stays on while another item is picked up, so holding this one switches to it straight away.
             .holdToMove(
-                enabled = !locked,
+                enabled = true,
                 onPickUp = { holdStart() },
                 onDrag = { holdDrag(it) },
                 onMenu = { menu = true; holdMenu() },
@@ -762,6 +800,15 @@ private fun PlacedItem(
                 MenuItem("App info") { close(); vm.openAppInfo(app) }
                 MenuItem("Remove from home") { close(); vm.removeHomeItem(item.id) }
                 if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
+            }
+        } else if (item.isFolder) {
+            FolderTile(item, pl.w, pl.h, cell, vm, onOpen = { onOpenFolder(item.id) })
+            Box(Modifier.align(Alignment.TopStart)) {
+                MonoMenu(menu, { menu = false }) {
+                    MenuItem("Move") { menu = false; onMove() }
+                    MenuItem("Edit") { menu = false; onEditWidget(item) }
+                    MenuItem("Remove", danger = true) { menu = false; vm.removeHomeItem(item.id) }
+                }
             }
         } else {
             if (item.widget == WidgetType.ANDROID) {

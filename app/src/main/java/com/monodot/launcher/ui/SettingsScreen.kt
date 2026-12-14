@@ -215,10 +215,11 @@ fun SettingsScreen(
             item { SectionTitle("Labels") }
             item { ChoiceRow("Font", LabelFont.entries.map { it to it.label }, prefs.labelFont) { prefs.labelFont = it } }
             item { SliderRow("Label size", prefs.labelSize, 9f..16f, steps = 6, valueText = "${prefs.labelSize.roundToInt()}") { prefs.labelSize = it } }
-            item { SwitchRow("Labels on home screen", prefs.homeLabels) { prefs.homeLabels = it } }
+            item { SwitchRow("App and folder names on home", prefs.homeLabels) { prefs.homeLabels = it } }
 
                 }
                 SettingsTab.HOME -> {
+                        item { SwitchRow("App and folder names", prefs.homeLabels, "Shows the name under each app and folder on the home screen") { prefs.homeLabels = it } }
                         item { ChoiceRow("Grid columns", (3..6).map { it to "$it" }, prefs.homeColumns) { prefs.homeColumns = it } }
             item { SectionTitle("Widgets") }
             item { ActionRow("Add widget", "Clock, weather, torch, search bar and Android widgets") { onAddWidget() } }
@@ -345,7 +346,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.7.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.8", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }

@@ -747,6 +747,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             Onboarding(onSetDefault = { requestDefault() }, onLater = { prefs.onboardingDone = true })
         }
 
-        editing?.let { item -> WidgetOptionsDialog(item, vm, onMove = { moving = item.id; editing = null }) { editing = null } }
+        editing?.let { item ->
+            if (item.isFolder) FolderOptionsDialog(item, vm, onMove = { moving = item.id; editing = null }) { editing = null }
+            else WidgetOptionsDialog(item, vm, onMove = { moving = item.id; editing = null }) { editing = null }
+        }
     }
 }

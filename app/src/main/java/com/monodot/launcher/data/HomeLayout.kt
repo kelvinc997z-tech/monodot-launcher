@@ -42,9 +42,13 @@ data class HomeItem(
     /** Grid position; -1 means not placed yet. */
     val col: Int = -1,
     val row: Int = -1,
+    /** Set for folders: the apps inside, in order. */
+    val apps: List<String>? = null,
 ) {
     val isPlaced get() = col >= 0 && row >= 0
     val isApp get() = appKey != null
+    val isFolder get() = apps != null
+    val folderName: String get() = opt("name", "").ifBlank { "Folder" }
     fun opt(key: String, def: String) = options[key] ?: def
     val shape: WidgetShape get() = runCatching { WidgetShape.valueOf(opt("shape", "AUTO")) }.getOrDefault(WidgetShape.AUTO)
 
@@ -57,6 +61,7 @@ data class HomeItem(
         if (options.isNotEmpty()) put("opts", JSONObject(options))
         if (col >= 0) put("c", col)
         if (row >= 0) put("r", row)
+        apps?.let { put("folder", JSONArray(it)) }
     }
 
     companion object {
@@ -70,6 +75,7 @@ data class HomeItem(
                 appWidgetId = o.optInt("awid", -1),
                 options = opts,
                 col = o.optInt("c", -1), row = o.optInt("r", -1),
+                apps = o.optJSONArray("folder")?.let { a -> (0 until a.length()).map { a.getString(it) } },
             )
         }.getOrNull()
     }
@@ -216,6 +222,60 @@ class HomeLayout(private val prefs: Prefs) {
         } else {
             save(items + HomeItem(nextId(), appKey = appKey, col = spot?.first ?: -1, row = spot?.second ?: -1))
         }
+    }
+
+    /** The item covering [col],[row], other than [except]. */
+    fun occupantAt(col: Int, row: Int, cols: Int, except: Long = -1L): HomeItem? = items.firstOrNull {
+        it.id != except && it.isPlaced && col >= it.col && col < it.col + it.w.coerceIn(1, cols) && row >= it.row && row < it.row + it.h
+    }
+
+    /**
+     * Drops [appKey] onto [target]: onto an app it makes a folder of the two, onto a folder it joins it.
+     * Any other copy of the app on home goes, since it now lives in the folder.
+     */
+    fun mergeInto(appKey: String, target: HomeItem): Boolean {
+        if (target.appKey == appKey) return false
+        val rest = items.filterNot { it.appKey == appKey && it.id != target.id }
+        val out = when {
+            target.isApp -> rest.map {
+                if (it.id == target.id) HomeItem(nextId(), w = 1, h = 1, col = target.col, row = target.row, apps = listOf(target.appKey!!, appKey)) else it
+            }
+            target.isFolder -> rest.map {
+                if (it.id == target.id && appKey !in it.apps!!) it.copy(apps = it.apps + appKey) else it
+            }
+            else -> return false
+        }
+        save(out)
+        return true
+    }
+
+    /** Takes [appKey] out of a folder and puts it on home near the folder. A folder left with one app turns back into that app. */
+    fun takeOut(folderId: Long, appKey: String, cols: Int, rows: Int) {
+        val f = items.firstOrNull { it.id == folderId && it.isFolder } ?: return
+        val left = f.apps!! - appKey
+        var list = items.map { if (it.id == folderId) it.copy(apps = left) else it }
+        when (left.size) {
+            0 -> list = list.filterNot { it.id == folderId }
+            1 -> list = list.map { if (it.id == folderId) HomeItem(it.id, appKey = left[0], col = it.col, row = it.row) else it }
+        }
+        items = list
+        val spot = nearestFree(f.col, f.row, cols, rows)
+        save(list + HomeItem(nextId(), appKey = appKey, col = spot?.first ?: -1, row = spot?.second ?: -1))
+    }
+
+    /** Drops an app that is in a folder from it (for example when it was uninstalled or hidden). */
+    fun dropFromFolders(appKey: String) {
+        if (items.none { it.apps?.contains(appKey) == true }) return
+        save(items.mapNotNull {
+            val a = it.apps ?: return@mapNotNull it
+            if (appKey !in a) return@mapNotNull it
+            val left = a - appKey
+            when (left.size) {
+                0 -> null
+                1 -> HomeItem(it.id, appKey = left[0], col = it.col, row = it.row)
+                else -> it.copy(apps = left)
+            }
+        })
     }
 
     fun moveTo(id: Long, col: Int, row: Int, cols: Int): Boolean {
