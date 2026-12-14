@@ -240,8 +240,8 @@ fun SettingsScreen(
             item {
                 SwitchRow("Blur", prefs.menuBlur, "Frosts the wallpaper and home screen behind the drawer") { prefs.menuBlur = it }
             }
-            if (prefs.menuBlur && Build.VERSION.SDK_INT >= 30 && !lockOn && BlurState.liveWallpaperApp(LocalContext.current) != null) item {
-                val ctx = LocalContext.current
+            if (prefs.menuBlur && Build.VERSION.SDK_INT >= 30 && !lockOn && BlurState.liveWallpaperApp(context) != null) item {
+                val ctx = context
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Turn on Monodot in Accessibility so the blur can follow your wallpaper", color = p.fg3, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(12.dp))
@@ -564,7 +564,7 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
     val granted = WallpaperAccess.granted(context)
     val note = when (source) {
         BlurSource.MONODOT -> "Blurring your Monodot wallpaper. It follows whatever wallpaper you set."
-        BlurSource.PHONE -> "Blurring your wallpaper. It follows whatever wallpaper you set."
+        BlurSource.PHONE, BlurSource.SCREEN -> "Blurring your wallpaper. It follows whatever wallpaper you set."
         BlurSource.PICKED -> "Blurring the picture you chose."
         BlurSource.PREVIEW, BlurSource.COLOURS, BlurSource.NONE -> {
             val liveApp = BlurState.liveWallpaperApp(context)
