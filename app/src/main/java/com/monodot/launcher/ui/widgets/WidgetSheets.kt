@@ -94,6 +94,10 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
             }
             if (type != WidgetType.ANDROID) {
                 ChoiceRow("Shape", WidgetShape.entries.map { it to it.label }, live.shape) { set("shape", it.name) }
+                com.monodot.launcher.ui.FontSetting(
+                    "Font", listOf("" to "Same as other widgets") + com.monodot.launcher.ui.Fonts.widgetChoices,
+                    live.opt("font", ""), com.monodot.launcher.ui.Fonts.WIDGET,
+                ) { set("font", it) }
             }
             when (type) {
                 WidgetType.DIGITAL_CLOCK -> {

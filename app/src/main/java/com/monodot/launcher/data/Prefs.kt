@@ -23,7 +23,7 @@ enum class IconStyle(val label: String) {
     DOTS("Dot matrix"), GLYPH("Simple"), ORIGINAL("Full colour"), GREYSCALE("Greyscale"), COLOR_DOTS("Colour dots")
 }
 enum class IconShape(val label: String) { CIRCLE("Circle"), SQUIRCLE("Squircle"), ROUNDED("Rounded"), NONE("None") }
-enum class LabelFont(val label: String) { SANS("Sans"), MONO("Mono"), DOTS("Dots") }
+enum class LabelFont(val label: String) { SANS("Launcher font"), MONO("Mono"), DOTS("Dots") }
 enum class DrawerLayout(val label: String) { GRID("Grid"), LIST("List") }
 enum class BarIcons(val label: String) { AUTO("Auto"), WHITE("White"), BLACK("Black") }
 enum class TimeFormat(val label: String) { SYSTEM("System"), H24("24-hour"), H12("12-hour") }
@@ -43,6 +43,9 @@ class Prefs(context: Context) {
     /** Take colours from the wallpaper (Android 12 and newer). */
     var materialYou by boolPref("material_you", false)
     var dotShape by enumPref("dot_shape", DotShape.CIRCLE)
+    var appFont by enumPref("app_font", com.monodot.launcher.ui.FontChoice.SYSTEM)
+    /** "dots", "app" or a FontChoice name; each widget can choose its own. */
+    var widgetFont by stringPref("widget_font", "dots")
     var showWallpaper by boolPref("show_wallpaper", true)
     var wallpaperDim by floatPref("wallpaper_dim", 0.35f)
     var hideStatusBarOnHome by boolPref("hide_status_home", false)

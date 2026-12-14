@@ -179,16 +179,45 @@ fun WidgetFrame(
 
 @Composable
 private fun Label(text: String, size: TextUnit, color: Color = LocalW.current.fg2, weight: FontWeight = FontWeight.Medium, modifier: Modifier = Modifier) {
-    Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = modifier)
+    Text(
+        text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        fontFamily = com.monodot.launcher.ui.LocalWidgetFont.current ?: com.monodot.launcher.ui.LocalAppFont.current, modifier = modifier,
+    )
 }
 
 /** Dot text scaled to fit [maxW] x [maxH]. */
 @Composable
 private fun FitDots(text: String, maxW: Dp, maxH: Dp, color: Color = LocalW.current.fg, maxPitch: Dp = 12.dp, animate: Boolean = true) {
+    val font = com.monodot.launcher.ui.LocalWidgetFont.current
+    if (font != null) { FitText(text, maxW, maxH, color, font, maxPitch); return }
     val laid = remember(text) { DotFont.layout(text) }
     val cols = laid.columns.coerceAtLeast(1)
     val pitch = min(min(maxW / cols, maxH / laid.rows), maxPitch)
     DotMatrixText(text, dotPitch = pitch, color = color, animate = animate)
+}
+
+/** Text in the widget's font, as large as fits [maxW] x [maxH], about as tall as the dots would be. */
+@Composable
+private fun FitText(text: String, maxW: Dp, maxH: Dp, color: Color, font: androidx.compose.ui.text.font.FontFamily, maxPitch: Dp) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val base = androidx.compose.ui.text.TextStyle(
+        fontFamily = font, fontWeight = FontWeight.Medium,
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+        ),
+    )
+    val sizeSp = remember(text, maxW, maxH, font, maxPitch, density) {
+        with(density) {
+            val probe = measurer.measure(text, base.copy(fontSize = 100.sp, lineHeight = 100.sp), maxLines = 1, softWrap = false).size
+            val k = kotlin.math.min(maxW.toPx() / probe.width.coerceAtLeast(1), maxH.toPx() / probe.height.coerceAtLeast(1))
+            // No taller than the dot text would be at its largest (7 dots high).
+            val cap = (maxPitch * 7).toPx() / probe.height.coerceAtLeast(1) * 1.25f
+            (100f * kotlin.math.min(k, cap)).coerceAtLeast(6f)
+        }
+    }
+    Text(text, style = base.copy(fontSize = sizeSp.sp, lineHeight = sizeSp.sp), color = color, maxLines = 1, softWrap = false)
 }
 
 fun is24(vm: LauncherViewModel, context: Context) = when (vm.prefs.timeFormat) {
@@ -227,6 +256,21 @@ fun BuiltinWidget(
     val context = LocalContext.current
     val cards = vm.prefs.widgetCards
     val type = item.widget ?: return
+    val own = item.opt("font", "")
+    val appFont = com.monodot.launcher.ui.LocalAppFont.current
+    val rev = com.monodot.launcher.ui.Fonts.revision.intValue
+    val font = if (own.isEmpty()) com.monodot.launcher.ui.LocalWidgetFont.current
+        else remember(own, appFont, rev) { com.monodot.launcher.ui.Fonts.widgetFamily(context, own, appFont) }
+    CompositionLocalProvider(com.monodot.launcher.ui.LocalWidgetFont provides font) { BuiltinWidgetBody(item, w, h, vm, onLongPress, onOpenOptions, onOpenSearch, modifier, type) }
+}
+
+@Composable
+private fun BuiltinWidgetBody(
+    item: HomeItem, w: Int, h: Int, vm: LauncherViewModel, onLongPress: (() -> Unit)?, onOpenOptions: () -> Unit,
+    onOpenSearch: () -> Unit, modifier: Modifier, type: WidgetType,
+) {
+    val context = LocalContext.current
+    val cards = vm.prefs.widgetCards
     when (type) {
         WidgetType.DIGITAL_CLOCK -> WidgetFrame(item, w, h, cards, { context.startSafely(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }, onLongPress, modifier) {
             DigitalClock(item, w, h, is24(vm, context))

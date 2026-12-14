@@ -159,6 +159,11 @@ fun SettingsScreen(
                 } }
             }
             item { ChoiceRow("Dot shape", DotShape.entries.map { it to it.label }, prefs.dotShape) { prefs.dotShape = it } }
+            item {
+                FontSetting("Font", FontChoice.entries.map { it.name to it.label }, prefs.appFont.name, Fonts.APP) {
+                    prefs.appFont = FontChoice.valueOf(it)
+                }
+            }
             item { SectionTitle("Wallpaper on home") }
             item { SwitchRow("Show wallpaper", prefs.showWallpaper) { prefs.showWallpaper = it } }
             if (prefs.showWallpaper) item {
@@ -166,6 +171,7 @@ fun SettingsScreen(
             }
             item { SectionTitle("Widgets") }
             item { SwitchRow("Widget backgrounds", prefs.widgetCards, "Circles and pills behind widgets") { prefs.widgetCards = it } }
+            item { FontSetting("Widget font", Fonts.widgetChoices, prefs.widgetFont, Fonts.WIDGET) { prefs.widgetFont = it } }
 
                 }
                 SettingsTab.WALLPAPER -> wallpaperItems(vm)
@@ -397,7 +403,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.8.5", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.8.6", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -461,7 +467,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
-        SettingsTab.ABOUT -> "2.8.5" to false
+        SettingsTab.ABOUT -> "2.8.6" to false
     }
 }
 

@@ -89,9 +89,10 @@ val LocalPalette = staticCompositionLocalOf { palette(true, Color(0xFFE5322D)) }
 val LocalDotShape = staticCompositionLocalOf { DotShape.CIRCLE }
 val LocalLabelFont = staticCompositionLocalOf { LabelFont.SANS }
 
+@Composable
 fun LabelFont.family(): FontFamily = when (this) {
     LabelFont.MONO -> FontFamily.Monospace
-    else -> FontFamily.Default
+    else -> LocalAppFont.current
 }
 
 @Composable
@@ -131,12 +132,28 @@ fun MonodotTheme(prefs: Prefs, content: @Composable () -> Unit) {
         surfaceContainer = p.card, surfaceContainerHigh = p.cardHigh, outline = p.line,
         secondary = p.fg, onSecondary = p.bg,
     )
+    val rev = Fonts.revision.intValue
+    val appFont = remember(prefs.appFont, rev) { Fonts.family(context, prefs.appFont, Fonts.APP) }
+    val type = remember(appFont) {
+        val b = androidx.compose.material3.Typography()
+        fun androidx.compose.ui.text.TextStyle.f() = copy(fontFamily = appFont)
+        androidx.compose.material3.Typography(
+            displayLarge = b.displayLarge.f(), displayMedium = b.displayMedium.f(), displaySmall = b.displaySmall.f(),
+            headlineLarge = b.headlineLarge.f(), headlineMedium = b.headlineMedium.f(), headlineSmall = b.headlineSmall.f(),
+            titleLarge = b.titleLarge.f(), titleMedium = b.titleMedium.f(), titleSmall = b.titleSmall.f(),
+            bodyLarge = b.bodyLarge.f(), bodyMedium = b.bodyMedium.f(), bodySmall = b.bodySmall.f(),
+            labelLarge = b.labelLarge.f(), labelMedium = b.labelMedium.f(), labelSmall = b.labelSmall.f(),
+        )
+    }
+    val widgetFont = remember(prefs.widgetFont, appFont, rev) { Fonts.widgetFamily(context, prefs.widgetFont, appFont) }
     CompositionLocalProvider(
         LocalPalette provides p,
         LocalDotShape provides prefs.dotShape,
         LocalLabelFont provides prefs.labelFont,
+        LocalAppFont provides appFont,
+        LocalWidgetFont provides widgetFont,
     ) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme, typography = type, content = content)
     }
 }
 

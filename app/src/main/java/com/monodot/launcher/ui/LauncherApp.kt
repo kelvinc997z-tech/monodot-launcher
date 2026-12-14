@@ -359,7 +359,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) applyStatusIcons()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        com.monodot.launcher.system.AccessPause.resume(context, prefs)
+        // With the drawer still open, accessibility stays off until it closes.
+        if (drawer.value <= 0.005f) com.monodot.launcher.system.AccessPause.resume(context, prefs)
         BlurState.paused = false
         isDefault = HomeRole.isDefault(context)
         applyStatusIcons()
@@ -425,6 +426,18 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
     var drawerReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
+    // Accessibility goes off the moment the drawer opens, so an app opened from it starts with no wait.
+    LaunchedEffect(drawerShown) {
+        if (drawerShown) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.pause(context, prefs) }
+        } else {
+            // Back on only once the drawer has closed onto home, not while an app is opening from it.
+            kotlinx.coroutines.delay(350)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !BlurState.paused) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.resume(context, prefs) }
+            }
+        }
+    }
     LaunchedEffect(drawerShown, settingsOpen, pickerOpen) {
         val home = !drawerShown && !settingsOpen && !pickerOpen
         if (home == homeShowing) return@LaunchedEffect
@@ -481,7 +494,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         // some phones still blur, and the ones that don't simply show the wallpaper as it is.
         // Where Monodot can't read the wallpaper, it blurs a picture of its own home screen instead, taken while
         // the home screen sits still, so the drawer opens onto a blur that's already made.
-        val wantScreen = blurOn && prefs.showWallpaper && !BlurState.exact && Build.VERSION.SDK_INT >= 30 && LockService.canCapture
+        val wantScreen = blurOn && prefs.showWallpaper && !BlurState.exact && Build.VERSION.SDK_INT >= 30 &&
+            (LockService.canCapture || com.monodot.launcher.system.AccessPause.paused)
         // The last blur is kept on the phone, so the drawer is blurred straight away after Monodot restarts.
         var screenBlur by remember { mutableStateOf(ScreenBlurStore.load(context)) }
         val atHome by remember { derivedStateOf { drawer.value < 0.001f } }

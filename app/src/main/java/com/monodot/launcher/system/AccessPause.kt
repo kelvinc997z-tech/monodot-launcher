@@ -14,6 +14,10 @@ object AccessPause {
     private const val PAUSED = "access_paused"
     private const val LIST = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
 
+    /** True while Monodot has switched its service off; screens watch it. */
+    var paused by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
     private fun mine(context: Context) = ComponentName(context, LockService::class.java)
 
     private fun items(context: Context): List<String> =
@@ -30,6 +34,7 @@ object AccessPause {
         return runCatching {
             prefs.sp.edit().putBoolean(PAUSED, true).commit()
             Settings.Secure.putString(context.contentResolver, LIST, rest.joinToString(":"))
+            paused = true
             true
         }.getOrDefault(false)
     }
@@ -44,6 +49,7 @@ object AccessPause {
             }
             Settings.Secure.putString(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
             prefs.sp.edit().remove(PAUSED).apply()
+            paused = false
         }
     }
 }
