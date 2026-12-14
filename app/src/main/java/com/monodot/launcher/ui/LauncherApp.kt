@@ -389,7 +389,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 // Hide again the moment the shade hands the screen back, without waiting for the next frame.
                 clockBack = false
                 val hide = latestIcons
-                kotlin.concurrent.thread { StatusIcons.hide(context, prefs, hide) }
+                StatusIcons.post { StatusIcons.hide(context, prefs, hide) }
             }
             if (has) focusBack++ else focusLost++
         }
@@ -408,7 +408,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
     suspend fun hideAfterRedraw() {
         clockBack = false
-        if (gapFixApplies()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { applyStatusIcons() }
+        if (gapFixApplies()) kotlinx.coroutines.withContext(StatusIcons.worker) { applyStatusIcons() }
     }
     val notifGone = com.monodot.launcher.system.NotifWatch.removed.intValue
     LaunchedEffect(notifGone) {
@@ -417,7 +417,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             // Cleared from the shade: show the icons behind it for a moment, then hide them again
             // while it's still down, so they're already gone when it closes.
             clockBack = true
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StatusIcons.restore(context, prefs) }
+            kotlinx.coroutines.withContext(StatusIcons.worker) { StatusIcons.restore(context, prefs) }
             kotlinx.coroutines.delay(SHADE_SHOW_MS)
             if (!iconView.hasWindowFocus() && clockBack) hideAfterRedraw()
             return@LaunchedEffect
@@ -431,7 +431,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     LaunchedEffect(focusLost) {
         if (focusLost == 0 || !gapFixApplies()) return@LaunchedEffect
         clockBack = true
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StatusIcons.restore(context, prefs) }
+        kotlinx.coroutines.withContext(StatusIcons.worker) { StatusIcons.restore(context, prefs) }
         // With notification access, any notification cleared later brings them back again,
         // so they can hide while the shade is still down and be gone the moment it closes.
         if (!com.monodot.launcher.system.NotifWatch.isEnabled(context)) return@LaunchedEffect
@@ -555,7 +555,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (home == homeShowing) return@LaunchedEffect
         homeShowing = home
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { applyStatusIcons() }
+            kotlinx.coroutines.withContext(StatusIcons.worker) { applyStatusIcons() }
         }
     }
     val hideBar = prefs.hideStatusBarOnHome && !drawerShown && !settingsOpen && !pickerOpen && !showOnboarding
