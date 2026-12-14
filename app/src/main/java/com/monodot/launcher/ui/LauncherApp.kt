@@ -359,44 +359,53 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
     // Android's status bar can leave a gap where a cleared notification was while the clock is hidden.
     // Showing and hiding the icons again makes it lay the row out afresh, the same as a trip to the drawer does.
+    // A quick blink of the clock leaves the row half moved, so the clock stays up for a proper moment,
+    // the same way it does while the drawer is open, which always lays the row out right.
     val iconView = androidx.compose.ui.platform.LocalView.current
     var focusBack by remember { mutableIntStateOf(0) }
-    // Set when a notification went away while the shade was down and the row couldn't be checked yet.
-    var goneWhileAway by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var focusLost by remember { mutableIntStateOf(0) }
+    // True while the clock is back on for a redraw and waits to be hidden again.
+    var clockBack by remember { androidx.compose.runtime.mutableStateOf(false) }
     DisposableEffect(iconView) {
-        val l = android.view.ViewTreeObserver.OnWindowFocusChangeListener { has -> if (has) focusBack++ }
+        val l = android.view.ViewTreeObserver.OnWindowFocusChangeListener { has -> if (has) focusBack++ else focusLost++ }
         iconView.viewTreeObserver.addOnWindowFocusChangeListener(l)
         onDispose { runCatching { iconView.viewTreeObserver.removeOnWindowFocusChangeListener(l) } }
     }
-    suspend fun redrawIcons() {
-        if (!homeShowing || !prefs.hideMatchingStatusIcons || iconsToHide.isEmpty() ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+    fun gapFixApplies() = homeShowing && prefs.hideMatchingStatusIcons && iconsToHide.isNotEmpty() &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    suspend fun showClockForRedraw() {
+        clockBack = true
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            // Only the clock needs to come back for a moment to make the row lay out again,
-            // so the battery and anything else stays hidden the whole time.
+            // Only the clock comes back, so the battery and anything else stays hidden the whole time.
             if ("clock" in iconsToHide && iconsToHide.size > 1) StatusIcons.hide(context, prefs, iconsToHide - "clock")
             else StatusIcons.restore(context, prefs)
-            Thread.sleep(40)
-            StatusIcons.hide(context, prefs, iconsToHide)
         }
     }
-    // With notification access on, the row is redrawn the moment a notification goes away,
-    // even with the shade still down, so it's already right when the shade closes.
+    suspend fun hideAfterRedraw() {
+        clockBack = false
+        if (gapFixApplies()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { applyStatusIcons() }
+    }
     val notifGone = com.monodot.launcher.system.NotifWatch.removed.intValue
     LaunchedEffect(notifGone) {
-        if (notifGone == 0) return@LaunchedEffect
-        if (!iconView.hasWindowFocus()) goneWhileAway = true
-        redrawIcons()
+        if (notifGone == 0 || !gapFixApplies()) return@LaunchedEffect
+        showClockForRedraw()
+        // With the shade down, the clock stays on behind it and goes when the shade closes.
+        if (!iconView.hasWindowFocus()) return@LaunchedEffect
+        kotlinx.coroutines.delay(450)
+        if (iconView.hasWindowFocus()) hideAfterRedraw()
+    }
+    LaunchedEffect(focusLost) {
+        // Without notification access there's no way to tell whether one went, so the clock comes back
+        // behind the shade every time it's pulled down, and goes again once it closes.
+        if (focusLost == 0 || !gapFixApplies() || com.monodot.launcher.system.NotifWatch.isEnabled(context)) return@LaunchedEffect
+        kotlinx.coroutines.delay(150)
+        if (!iconView.hasWindowFocus() && gapFixApplies()) showClockForRedraw()
     }
     LaunchedEffect(focusBack) {
-        if (focusBack == 0) return@LaunchedEffect
-        val watching = com.monodot.launcher.system.NotifWatch.isEnabled(context)
-        // Nothing went away while the shade was down, so there's no gap to fix.
-        if (watching && !goneWhileAway) return@LaunchedEffect
-        goneWhileAway = false
-        // One more pass once the shade has closed, in case Android kept the old layout while it was down.
-        kotlinx.coroutines.delay(if (watching) 60 else 200)
-        if (iconView.hasWindowFocus()) redrawIcons()
+        if (focusBack == 0 || !clockBack) return@LaunchedEffect
+        // Let the shade finish closing first.
+        kotlinx.coroutines.delay(250)
+        if (iconView.hasWindowFocus() && clockBack) hideAfterRedraw()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LaunchCover.clear()

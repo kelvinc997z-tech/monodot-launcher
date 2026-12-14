@@ -163,12 +163,6 @@ fun SettingsScreen(
                     prefs.appFont = FontChoice.valueOf(it)
                 }
             }
-            item {
-                ChoiceRow(
-                    "Language", listOf("system" to "System", "en" to "English", "id" to "Indonesian"), prefs.language,
-                    "System follows your phone's language",
-                ) { prefs.language = it }
-            }
             item { SectionTitle("Wallpaper on home") }
             item { SwitchRow("Show wallpaper", prefs.showWallpaper) { prefs.showWallpaper = it } }
             if (prefs.showWallpaper) item {
@@ -413,13 +407,21 @@ fun SettingsScreen(
             item { ChoiceRow("Clock format", TimeFormat.entries.map { it to it.label }, prefs.timeFormat) { prefs.timeFormat = it } }
 
                 }
+                SettingsTab.LANGUAGE -> {
+                    item {
+                        ChoiceRow(
+                            "Language", listOf("system" to "System", "en" to "English", "id" to "Indonesian"), prefs.language,
+                            "System follows your phone's language",
+                        ) { prefs.language = it }
+                    }
+                }
                 SettingsTab.ABOUT -> {
                         item {
                 ActionRow("Default home app", if (isDefault) "Monodot is your home app" else "Monodot isn't your home app yet") {
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.9.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.9.4", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -437,6 +439,7 @@ enum class SettingsTab(val label: String, val sprite: List<String>) {
     GESTURES("Gestures", Sprites.SWIPE),
     STATUS_BAR("Status bar", Sprites.STATUS),
     PERMISSIONS("Accessibility and permissions", Sprites.SHIELD),
+    LANGUAGE("Language", Sprites.GLOBE),
     ABOUT("About", Sprites.INFO),
 }
 
@@ -446,7 +449,7 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
         listOf(SettingsTab.LOOK, SettingsTab.WALLPAPER),
         listOf(SettingsTab.ICONS, SettingsTab.HOME, SettingsTab.DRAWER),
         listOf(SettingsTab.GESTURES, SettingsTab.STATUS_BAR, SettingsTab.PERMISSIONS),
-        listOf(SettingsTab.ABOUT),
+        listOf(SettingsTab.LANGUAGE, SettingsTab.ABOUT),
     )
     groups.forEachIndexed { gi, group ->
         item(key = "group-$gi") {
@@ -483,7 +486,8 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
-        SettingsTab.ABOUT -> "2.9.3" to false
+        SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
+        SettingsTab.ABOUT -> "2.9.4" to false
     }
 }
 
