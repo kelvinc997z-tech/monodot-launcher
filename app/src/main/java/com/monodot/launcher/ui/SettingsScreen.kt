@@ -288,6 +288,12 @@ fun SettingsScreen(
 
                 }
                 SettingsTab.GESTURES -> {
+                        item {
+                            SwitchRow(
+                                "Simple app opening", prefs.plainLaunch,
+                                "Opens apps the standard Android way, without the zoom from the icon. Try this if a banking app won't open.",
+                            ) { prefs.plainLaunch = it }
+                        }
                         item { ChoiceRow("Swipe up", SwipeAction.entries.map { it to it.label }, prefs.swipeUp) { prefs.swipeUp = it } }
             item { ChoiceRow("Swipe down", SwipeAction.entries.map { it to it.label }, prefs.swipeDown) { prefs.swipeDown = it } }
             item {
@@ -348,7 +354,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.8.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.8.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }

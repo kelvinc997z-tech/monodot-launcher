@@ -65,6 +65,8 @@ class Prefs(context: Context) {
     // Home
     var homeColumns by intPref("home_cols", 4)
     var homeLabels by boolPref("home_labels", false)
+    /** Opens apps with a plain Android launch, without the zoom from the icon. */
+    var plainLaunch by boolPref("plain_launch", false)
     var widgetCards by boolPref("widget_cards", true)
 
     // Icons

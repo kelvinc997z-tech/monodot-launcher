@@ -166,6 +166,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens [app], growing out of its icon at [bounds] (screen coordinates). */
     fun launch(app: AppEntry, view: View?, bounds: Rect?) {
+        // Put the status bar back before another app shows, not after.
+        com.monodot.launcher.system.StatusIcons.restore(context, prefs)
+        if (prefs.plainLaunch && app.user == Process.myUserHandle()) {
+            val intent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setComponent(app.component)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            runCatching { context.startActivity(intent) }
+                .onFailure { android.widget.Toast.makeText(context, "Couldn't open ${app.label}", android.widget.Toast.LENGTH_SHORT).show() }
+            return
+        }
         val opts = if (view != null && bounds != null) {
             val loc = IntArray(2)
             view.getLocationOnScreen(loc)
