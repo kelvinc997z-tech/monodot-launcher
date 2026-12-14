@@ -119,7 +119,7 @@ fun FolderTile(item: HomeItem, w: Int, h: Int, cell: Dp, vm: LauncherViewModel, 
 
 /** An open folder: its name (tap to rename) and its apps. Hold an app to move it back to home. */
 @Composable
-fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, onClose: () -> Unit) {
+fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, appDrag: AppDragState? = null, onClose: () -> Unit) {
     val p = LocalPalette.current
     val prefs = vm.prefs
     val item = vm.layout.items.firstOrNull { it.id == folderId && it.isFolder }
@@ -128,7 +128,13 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, onC
         return
     }
     val apps = item.apps.orEmpty().mapNotNull { vm.appsByKey[it] }
-    CoversHome(true)
+    // While an app is carried out, the folder fades away but stays built, so the drag keeps going; it closes once you let go.
+    val carrying = appDrag != null && appDrag.active && appDrag.fromFolder == folderId
+    val wasCarrying = remember { booleanArrayOf(false) }
+    LaunchedEffect(carrying) {
+        if (carrying) wasCarrying[0] = true else if (wasCarrying[0]) onClose()
+    }
+    CoversHome(!carrying)
     BackHandler { onClose() }
     // The open folder sits on a card, so its names follow the theme, whatever colour home names use.
     androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides null) {
@@ -137,7 +143,7 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, onC
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = grow.value.coerceIn(0f, 1f) }
+            .graphicsLayer { alpha = if (carrying) 0f else grow.value.coerceIn(0f, 1f) }
             .background(Color.Black.copy(alpha = 0.45f))
             .pointerInput(Unit) { detectTapGestures { onClose() } },
         contentAlignment = Alignment.Center,
@@ -179,6 +185,8 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, onC
                             onOpen = { v, r -> vm.launch(app, v, r); onClose() },
                             labelLines = 2,
                             modifier = Modifier.weight(1f).padding(bottom = 10.dp),
+                            dragOut = appDrag,
+                            dragFolder = folderId,
                         ) { close ->
                             MenuItem("Move to home") { close(); vm.layout.takeOut(folderId, app.key, cols, rows) }
                             MenuItem("App info") { close(); vm.openAppInfo(app) }

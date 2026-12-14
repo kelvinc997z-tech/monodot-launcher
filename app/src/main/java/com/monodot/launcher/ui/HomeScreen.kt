@@ -274,12 +274,26 @@ fun HomeScreen(
                 }
             }
         }
+        // The trash at the top, for an app carried out of a folder.
+        val carryTrashPx = with(density) { (topInset + 12.dp + 52.dp + 20.dp).toPx() }
+        val carryTrash by rememberUpdatedState(carryTrashPx)
         if (appDrag != null) DisposableEffect(appDrag, cols, cellPx) {
             appDrag.onDrop = { app, at ->
+                val folder = appDrag.fromFolder
                 val (c, r) = cellUnder(at) ?: (0 to max(gridRowsNow - 1, 0))
                 val occ = vm.layout.occupantAt(c, r, cols)
-                if (occ != null && (occ.isFolder || (occ.isApp && occ.appKey != app.key))) vm.layout.mergeInto(app.key, occ)
-                else vm.layout.placeApp(app.key, c, r, cols, gridRowsNow)
+                when {
+                    // Let go over the trash: out of the folder, and not onto home.
+                    folder != null && at.y < carryTrash -> vm.layout.removeFromFolder(folder, app.key)
+                    // Let go back on its own folder: nothing changes.
+                    folder != null && occ?.id == folder -> {}
+                    else -> {
+                        if (folder != null) vm.layout.removeFromFolder(folder, app.key)
+                        val target = vm.layout.occupantAt(c, r, cols)
+                        if (target != null && (target.isFolder || (target.isApp && target.appKey != app.key))) vm.layout.mergeInto(app.key, target)
+                        else vm.layout.placeApp(app.key, c, r, cols, gridRowsNow)
+                    }
+                }
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }
             onDispose { appDrag.onDrop = null }
@@ -329,6 +343,10 @@ fun HomeScreen(
         val trashPx = with(density) { (topInset + 12.dp + 52.dp + 20.dp).toPx() }
         val overTrash by remember(movingId, trashPx) { derivedStateOf { movingId != null && dragging && finger.value.y < trashPx } }
         LaunchedEffect(overTrash) { if (overTrash) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+        // An app carried out of a folder gets the same trash.
+        val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
+        val folderOverTrash by remember(appDrag, trashPx) { derivedStateOf { appDrag?.fromFolder != null && appDrag.active && appDrag.pos.y < trashPx } }
+        LaunchedEffect(folderOverTrash) { if (folderOverTrash) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
 
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
         fun dropAt(id: Long, thenExit: Boolean) {
@@ -592,14 +610,14 @@ fun HomeScreen(
 
         // An open folder, over the home screen.
         openFolder?.let { fid ->
-            FolderPanel(fid, vm, cols, gridRows, onClose = { openFolder = null })
+            FolderPanel(fid, vm, cols, gridRows, appDrag, onClose = { openFolder = null })
         }
 
         // A bar at the top while moving.
-        AnimatedVisibility(movingId != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+        AnimatedVisibility(movingId != null || folderCarry, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             // While you drag, the bar becomes the trash: let go over it to take the item off the home screen.
-            val trashShown = dragging
-            val hot = overTrash
+            val trashShown = dragging || folderCarry
+            val hot = overTrash || folderOverTrash
             val bg by animateColorAsState(if (hot) p.accent else p.cardHigh, label = "trash")
             Row(
                 Modifier
@@ -789,13 +807,18 @@ private fun PlacedItem(
             val iconSize = (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp)
             AppTile(
                 app = app, iconSize = iconSize, style = prefs.iconStyle, shape = prefs.iconShape,
-                showLabel = labels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
+                showLabel = labels, labelFont = prefs.labelFont, labelSize = prefs.homeSizeFor(app.key),
                 onOpen = { v, r -> vm.launch(app, v, r) },
+                // Two lines, with a long word made a little smaller rather than cut; every tile keeps room for two so icons line up.
+                labelLines = 2,
+                labelHeight = (prefs.homeSizeFor(app.key) * 2.35f).dp,
                 longPress = false,
                 menuOpen = menu,
                 onMenuDismiss = { menu = false },
             ) { close ->
                 MenuItem("Move") { close(); onMove() }
+                MenuItem("Rename") { close(); vm.renamingApp = app }
+                MenuItem("Text size") { close(); vm.sizingHomeApp = app }
                 MenuItem("Change icon") { close(); vm.changingIcon = app }
                 MenuItem("App info") { close(); vm.openAppInfo(app) }
                 MenuItem("Remove from home") { close(); vm.removeHomeItem(item.id) }

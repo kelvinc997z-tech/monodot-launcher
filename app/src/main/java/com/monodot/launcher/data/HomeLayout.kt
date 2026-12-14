@@ -263,6 +263,20 @@ class HomeLayout(private val prefs: Prefs) {
         save(list + HomeItem(nextId(), appKey = appKey, col = spot?.first ?: -1, row = spot?.second ?: -1))
     }
 
+    /** Takes [appKey] out of one folder without putting it on home. A folder left with one app turns back into that app. */
+    fun removeFromFolder(folderId: Long, appKey: String) {
+        val f = items.firstOrNull { it.id == folderId && it.isFolder } ?: return
+        val left = f.apps!! - appKey
+        save(items.mapNotNull {
+            if (it.id != folderId) it
+            else when (left.size) {
+                0 -> null
+                1 -> HomeItem(it.id, appKey = left[0], col = it.col, row = it.row)
+                else -> it.copy(apps = left)
+            }
+        })
+    }
+
     /** Drops an app that is in a folder from it (for example when it was uninstalled or hidden). */
     fun dropFromFolders(appKey: String) {
         if (items.none { it.apps?.contains(appKey) == true }) return

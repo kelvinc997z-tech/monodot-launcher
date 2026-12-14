@@ -226,7 +226,7 @@ fun SettingsScreen(
                 }
                 SettingsTab.HOME -> {
                         item { SwitchRow("App and folder names", prefs.homeLabels, "Shows the name under each app and folder on the home screen") { prefs.homeLabels = it } }
-                        if (prefs.homeLabels) item { ChoiceRow("Name colour", BarIcons.entries.map { it to it.label }, prefs.homeText, "Auto follows your wallpaper. The drawer has its own setting.") { prefs.homeText = it } }
+                        if (prefs.homeLabels) item { ChoiceRow("Name colour", BarIcons.entries.map { it to it.label }, prefs.homeText, "The drawer has its own setting.") { prefs.homeText = it } }
                         item { ChoiceRow("Grid columns", (3..6).map { it to "$it" }, prefs.homeColumns) { prefs.homeColumns = it } }
             item { SectionTitle("Widgets") }
             item { ActionRow("Add widget", "Clock, weather, torch, search bar and Android widgets") { onAddWidget() } }
@@ -241,7 +241,7 @@ fun SettingsScreen(
                 }
                 SettingsTab.DRAWER -> {
                         item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
-                        item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText, "Auto follows your wallpaper") { prefs.drawerText = it } }
+                        item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText) { prefs.drawerText = it } }
             item {
                 SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..1f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
                     prefs.menuOpacity = 1f - it
@@ -431,7 +431,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 3.0.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 3.0.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -506,7 +506,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
         SettingsTab.REFRESH -> (if (prefs.refreshMode == "adaptive") "Adaptive" else "Standard") to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "3.0.1" to false
+        SettingsTab.ABOUT -> "3.0.2" to false
     }
 }
 

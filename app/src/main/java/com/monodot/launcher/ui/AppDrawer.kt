@@ -284,55 +284,7 @@ fun AppDrawer(
     }
 
     sizing?.let { app ->
-        var size by remember(app.key) { mutableStateOf(prefs.drawerSizeFor(app.key)) }
-        AlertDialog(
-            onDismissRequest = { sizing = null },
-            containerColor = p.card,
-            title = { Text("Text size", color = p.fg) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // The name as it will look in the drawer, at the size you pick.
-                    Box(Modifier.width(96.dp).height(84.dp), contentAlignment = Alignment.Center) {
-                        androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides null) {
-                            AppLabel(app.label, prefs.labelFont, size, Modifier.fillMaxWidth(), lines = 3)
-                        }
-                    }
-                    androidx.compose.material3.Slider(
-                        value = size, onValueChange = { size = it }, valueRange = 8f..20f, steps = 23,
-                        colors = androidx.compose.material3.SliderDefaults.colors(
-                            thumbColor = p.fg, activeTrackColor = p.fg, inactiveTrackColor = p.line,
-                            activeTickColor = androidx.compose.ui.graphics.Color.Transparent, inactiveTickColor = androidx.compose.ui.graphics.Color.Transparent,
-                        ),
-                    )
-                    Text("${"%.1f".format(size).removeSuffix(".0")}", color = p.fg2, fontSize = 14.sp)
-                }
-            },
-            confirmButton = { TextButton({ prefs.setDrawerSize(app.key, size); sizing = null }) { Text("Save", color = p.fg) } },
-            dismissButton = {
-                TextButton({ prefs.setDrawerSize(app.key, null); sizing = null }) { Text("Use drawer size", color = p.fg2) }
-            },
-        )
+        TextSizeDialog(app, prefs.labelFont, prefs.drawerSizeFor(app.key), "Use drawer size", { prefs.setDrawerSize(app.key, it) }) { sizing = null }
     }
-
-    renaming?.let { app ->
-        var text by remember(app.key) { mutableStateOf(app.label) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            containerColor = p.card,
-            title = { Text("Rename", color = p.fg) },
-            text = {
-                OutlinedTextField(
-                    text, { text = it }, singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = p.fg, unfocusedBorderColor = p.line, focusedTextColor = p.fg,
-                        unfocusedTextColor = p.fg, cursorColor = p.accent,
-                    ),
-                )
-            },
-            confirmButton = { TextButton({ vm.rename(app, text); renaming = null }) { Text("Save", color = p.fg) } },
-            dismissButton = {
-                TextButton({ vm.rename(app, null); renaming = null }) { Text(tr("Reset to") + " \"${vm.originalLabel(app)}\"", color = p.fg2) }
-            },
-        )
-    }
+    renaming?.let { app -> RenameDialog(vm, app) { renaming = null } }
 }

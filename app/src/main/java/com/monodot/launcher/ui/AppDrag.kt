@@ -32,16 +32,21 @@ class AppDragState {
     /** Set by the home screen: places the app at the finger's position. */
     var onDrop: ((AppEntry, Offset) -> Unit)? = null
 
+    /** The folder the app is being dragged out of, or null when it comes from the drawer. */
+    var fromFolder by mutableStateOf<Long?>(null)
+        private set
+
     val active: Boolean get() = app != null
 
-    fun start(a: AppEntry, at: Offset) { pos = at; app = a; onStart() }
+    fun start(a: AppEntry, at: Offset, folder: Long? = null) { pos = at; fromFolder = folder; app = a; onStart() }
     fun move(at: Offset) { pos = at }
     fun drop() {
         val a = app ?: return
         runCatching { onDrop?.invoke(a, pos) }
         app = null
+        fromFolder = null
     }
-    fun cancel() { app = null }
+    fun cancel() { app = null; fromFolder = null }
 }
 
 /**
@@ -57,6 +62,7 @@ fun Modifier.drawerItemGestures(
     onHeld: () -> Unit,
     onMenu: () -> Unit,
     onDragOut: () -> Unit = {},
+    folder: Long? = null,
 ): Modifier {
     val coords = arrayOfNulls<LayoutCoordinates>(1)
     return this
@@ -103,7 +109,7 @@ fun Modifier.drawerItemGestures(
                             dragging = true
                             interaction?.tryEmit(PressInteraction.Release(press))
                             onDragOut()
-                            drag.start(app, window(ch.position))
+                            drag.start(app, window(ch.position), folder)
                         }
                         if (dragging) drag.move(window(ch.position))
                     }

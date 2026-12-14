@@ -566,36 +566,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
     }
     val hideBar = prefs.hideStatusBarOnHome && !drawerShown && !settingsOpen && !pickerOpen && !showOnboarding
-    // Auto reads how light the wallpaper is, the way Android itself judges it, and follows every change.
-    val wallLight by androidx.compose.runtime.produceState<Boolean?>(null, wallpaperManager) {
-        if (android.os.Build.VERSION.SDK_INT < 27) return@produceState
-        fun read(): Boolean? = runCatching { wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull()?.let { c ->
-            if (android.os.Build.VERSION.SDK_INT >= 31) (c.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
-            else androidx.core.graphics.ColorUtils.calculateLuminance(c.primaryColor.toArgb()) > 0.5
-        }
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read() }
-        val l = WallpaperManager.OnColorsChangedListener { _, which ->
-            if (which and WallpaperManager.FLAG_SYSTEM != 0) value = read()
-        }
-        wallpaperManager.addOnColorsChangedListener(l, android.os.Handler(android.os.Looper.getMainLooper()))
-        awaitDispose { wallpaperManager.removeOnColorsChangedListener(l) }
-    }
-    // Light behind home: the wallpaper, unless a strong dim covers it or it's hidden behind the theme colour.
-    val homeLight = when {
-        !prefs.showWallpaper -> !p.isDark
-        prefs.wallpaperDim >= 0.45f -> !p.isDark
-        else -> wallLight ?: !p.isDark
-    }
-    // The drawer's own tint wins once it's mostly opaque; under a see-through drawer the wallpaper decides.
-    val drawerTint = if (prefs.menuBlur) prefs.menuOpacity * 0.55f else prefs.menuOpacity
-    val drawerLight = if (drawerTint >= 0.5f) !p.isDark else homeLight
     // Your pick for the status bar's colour on home and in the drawer; Monodot's own settings keep the theme's.
     val darkIcons = when {
         settingsOpen || pickerOpen || showOnboarding -> !p.isDark
-        prefs.barIcons == BarIcons.WHITE -> false
-        prefs.barIcons == BarIcons.BLACK -> true
-        drawerShown -> drawerLight
-        else -> homeLight
+        else -> prefs.barIcons == BarIcons.BLACK
     }
     LaunchedEffect(hideBar, darkIcons) {
         val window = activity?.window ?: return@LaunchedEffect
@@ -771,7 +745,6 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         val homeInk = when (prefs.homeText) {
             com.monodot.launcher.data.BarIcons.WHITE -> androidx.compose.ui.graphics.Color.White
             com.monodot.launcher.data.BarIcons.BLACK -> androidx.compose.ui.graphics.Color(0xFF111111)
-            else -> if (homeLight) androidx.compose.ui.graphics.Color(0xFF111111) else androidx.compose.ui.graphics.Color.White
         }
         androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides homeInk) {
         HomeScreen(
@@ -858,8 +831,6 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             val drawerInk = when (prefs.drawerText) {
                 com.monodot.launcher.data.BarIcons.WHITE -> androidx.compose.ui.graphics.Color.White
                 com.monodot.launcher.data.BarIcons.BLACK -> androidx.compose.ui.graphics.Color(0xFF111111)
-                else -> if (drawerTint >= 0.5f) null
-                    else if (drawerLight) androidx.compose.ui.graphics.Color(0xFF111111) else androidx.compose.ui.graphics.Color.White
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides drawerInk) {
             AppDrawer(
@@ -979,6 +950,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
 
         vm.changingIcon?.let { app -> ChangeIconDialog(vm, app) { vm.changingIcon = null } }
+    vm.renamingApp?.let { app -> RenameDialog(vm, app) { vm.renamingApp = null } }
+    vm.sizingHomeApp?.let { app ->
+        TextSizeDialog(app, prefs.labelFont, prefs.homeSizeFor(app.key), "Use home size", { prefs.setHomeSize(app.key, it) }) { vm.sizingHomeApp = null }
+    }
     }
 }
 

@@ -217,6 +217,8 @@ object I18n {
         "Remove from home" to "Hapus dari layar utama",
         "Rename" to "Ganti nama",
         "Brightness" to "Kecerahan",
+        "Use home size" to "Pakai ukuran beranda",
+        "The drawer has its own setting." to "Laci aplikasi punya setelan sendiri.",
         "Restyle icon" to "Ubah gaya ikon",
         "Turn this icon into dots like the rest. Off keeps it as drawn." to "Ubah ikon ini jadi titik seperti lainnya. Mati membiarkannya seperti aslinya.",
         "Auto follows your wallpaper. The drawer has its own setting." to "Otomatis mengikuti wallpaper. Laci punya pengaturan sendiri.",

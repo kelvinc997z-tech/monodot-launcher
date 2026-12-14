@@ -191,12 +191,14 @@ fun AppTile(
     labelSize: Float,
     onOpen: (View, Rect) -> Unit,
     labelLines: Int = 1,
+    labelHeight: Dp? = null,
     modifier: Modifier = Modifier,
     // On the home screen the hold is handled outside the tile (pick up, then menu), so the tile only taps.
     longPress: Boolean = true,
     menuOpen: Boolean? = null,
     onMenuDismiss: () -> Unit = {},
     dragOut: AppDragState? = null,
+    dragFolder: Long? = null,
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val view = LocalView.current
@@ -227,6 +229,7 @@ fun AppTile(
                         onHeld = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); ownMenu = true },
                         onMenu = { ownMenu = true },
                         onDragOut = { ownMenu = false },
+                        folder = dragFolder,
                     ) else Modifier.trackTap(tap).combinedClickable(
                         interactionSource = source,
                         indication = null,
@@ -251,7 +254,7 @@ fun AppTile(
                 Spacer(Modifier.height(6.dp))
                 AppLabel(
                     app.label, labelFont, labelSize,
-                    if (labelLines > 1) Modifier.fillMaxWidth() else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
+                    if (labelLines > 1) (if (labelHeight != null) Modifier.fillMaxWidth().height(labelHeight) else Modifier.fillMaxWidth()) else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
                     lines = labelLines,
                 )
             }

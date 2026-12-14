@@ -231,6 +231,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** The app whose icon is being changed, or null. */
     var changingIcon by mutableStateOf<AppEntry?>(null)
 
+    /** The app being renamed, or whose home text size is being set, from the home screen. */
+    var renamingApp by mutableStateOf<AppEntry?>(null)
+    var sizingHomeApp by mutableStateOf<AppEntry?>(null)
+
     private fun fallbackSource(): IconSource {
         val bmp = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
         return IconSource(ByteArray(IconEngine.MASK * IconEngine.MASK), bmp, android.graphics.Color.WHITE)

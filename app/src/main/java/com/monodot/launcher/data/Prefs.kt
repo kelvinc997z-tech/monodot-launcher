@@ -25,7 +25,7 @@ enum class IconStyle(val label: String) {
 enum class IconShape(val label: String) { CIRCLE("Circle"), SQUIRCLE("Squircle"), ROUNDED("Rounded"), NONE("None") }
 enum class LabelFont(val label: String) { SANS("Launcher font"), MONO("Mono"), DOTS("Dots") }
 enum class DrawerLayout(val label: String) { GRID("Grid"), LIST("List") }
-enum class BarIcons(val label: String) { AUTO("Auto"), WHITE("White"), BLACK("Black") }
+enum class BarIcons(val label: String) { WHITE("White"), BLACK("Black") }
 enum class TimeFormat(val label: String) { SYSTEM("System"), H24("24-hour"), H12("12-hour") }
 enum class SwipeAction(val label: String) {
     DRAWER("App drawer"), SEARCH("Search"), NOTIFICATIONS("Notifications"), QUICK_SETTINGS("Quick settings"), NONE("Nothing")
@@ -53,11 +53,11 @@ class Prefs(context: Context) {
     var showWallpaper by boolPref("show_wallpaper", true)
     var wallpaperDim by floatPref("wallpaper_dim", 0.35f)
     var hideStatusBarOnHome by boolPref("hide_status_home", false)
-    var barIcons by enumPref("bar_icons", BarIcons.AUTO)
+    var barIcons by enumPref("bar_icons", BarIcons.WHITE)
     /** Colour of app names in the drawer. */
-    var drawerText by enumPref("drawer_text", BarIcons.AUTO)
+    var drawerText by enumPref("drawer_text", BarIcons.WHITE)
     /** Colour of app and folder names on the home screen, set apart from the drawer's. */
-    var homeText by enumPref("home_text", BarIcons.AUTO)
+    var homeText by enumPref("home_text", BarIcons.WHITE)
     var hideMatchingStatusIcons by boolPref("hide_matching_icons", true)
     var timeFormat by enumPref("time_format", TimeFormat.SYSTEM)
     /** How solid the app drawer and settings are (1 = solid). */
@@ -107,6 +107,7 @@ class Prefs(context: Context) {
     /** Per-app icons: "pack:<package>:<drawable>" or "file:<path>". */
     var customIcons by mapPref("custom_icons")
     var labelSizes by mapPref("label_sizes")
+    var homeLabelSizes by mapPref("home_label_sizes")
 
     // Gestures
     var swipeUp by enumPref("swipe_up", SwipeAction.DRAWER)
@@ -125,6 +126,11 @@ class Prefs(context: Context) {
 
     /** The drawer text size for one app: its own if you set one, otherwise the drawer's. */
     fun drawerSizeFor(key: String): Float = labelSizes[key]?.toFloatOrNull() ?: drawerLabelSize
+    /** The home text size for one app: its own if you set one, otherwise home's. */
+    fun homeSizeFor(key: String): Float = homeLabelSizes[key]?.toFloatOrNull() ?: labelSize
+    fun setHomeSize(key: String, size: Float?) {
+        homeLabelSizes = if (size == null) homeLabelSizes - key else homeLabelSizes + (key to "%.1f".format(java.util.Locale.US, size))
+    }
     fun setDrawerSize(key: String, size: Float?) {
         labelSizes = if (size == null) labelSizes - key else labelSizes + (key to "%.1f".format(java.util.Locale.US, size))
     }
