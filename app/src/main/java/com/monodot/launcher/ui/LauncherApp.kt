@@ -952,6 +952,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             if (item.isFolder) FolderOptionsDialog(item, vm, onMove = { moving = item.id; editing = null }) { editing = null }
             else WidgetOptionsDialog(item, vm, onMove = { moving = item.id; editing = null }) { editing = null }
         }
+
+        vm.changingIcon?.let { app -> ChangeIconDialog(vm, app) { vm.changingIcon = null } }
     }
 }
 

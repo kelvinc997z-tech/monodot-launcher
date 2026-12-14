@@ -23,6 +23,35 @@ class IconPack private constructor(val packageName: String, private val res: Res
 
     val size: Int get() = map.size
 
+    /** A drawable from the pack by its resource name, for picking one icon by hand. */
+    @SuppressLint("DiscouragedApi")
+    fun drawableNamed(name: String, densityDpi: Int): Drawable? {
+        val id = res.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
+            ?: res.getIdentifier(name, "mipmap", packageName).takeIf { it != 0 } ?: return null
+        return runCatching { res.getDrawableForDensity(id, densityDpi, null) }.getOrNull()
+    }
+
+    /** Every icon the pack offers: its own drawable.xml list when it has one, else the icons it maps to apps. */
+    @SuppressLint("DiscouragedApi")
+    fun iconNames(): List<String> {
+        val names = LinkedHashSet<String>()
+        runCatching {
+            val xmlId = res.getIdentifier("drawable", "xml", packageName)
+            val parser: XmlPullParser = if (xmlId != 0) res.getXml(xmlId) else
+                XmlPullParserFactory.newInstance().newPullParser().apply { setInput(res.assets.open("drawable.xml"), "UTF-8") }
+            var ev = parser.eventType
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG && parser.name == "item") parser.getAttributeValue(null, "drawable")?.let { names += it }
+                ev = parser.next()
+            }
+        }
+        if (names.isEmpty()) names += map.values
+        return names.toList()
+    }
+
+    /** The pack's own icon for [component], if it has one. */
+    fun nameFor(component: ComponentName): String? = map[component.flattenToString()] ?: map[component.packageName]
+
     companion object {
         private val PACK_ACTIONS = listOf(
             "org.adw.launcher.THEMES", "com.novalauncher.THEME", "com.teslacoilsw.launcher.THEME",

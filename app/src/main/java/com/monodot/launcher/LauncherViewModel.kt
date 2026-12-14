@@ -81,7 +81,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         launcherApps?.registerCallback(callback)
         reload()
         viewModelScope.launch {
-            snapshotFlow { Triple(iconConfig(), prefs.customLabels, prefs.iconPack to prefs.iconPackAdapt) }
+            snapshotFlow { listOf(iconConfig(), prefs.customLabels, prefs.iconPack to prefs.iconPackAdapt, prefs.customIcons) }
                 .distinctUntilChanged()
                 .drop(1)
                 .collectLatest { rerender() }
@@ -132,6 +132,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val cfg = iconConfig()
         val labels = prefs.customLabels
         val packKey = prefs.iconPack to prefs.iconPackAdapt
+        val custom = prefs.customIcons
         val list = withContext(Dispatchers.Default) {
             if (packKey != packFor) {
                 sources.clear()
@@ -140,8 +141,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             }
             val dpi = context.resources.displayMetrics.densityDpi
             raw.map { r ->
-                val src = sources.getOrPut(r.key) {
-                    runCatching {
+                val spec = custom[r.key]
+                val src = sources.getOrPut(if (spec != null) r.key + "|" + spec else r.key) {
+                    spec?.let { runCatching { customSource(it, dpi) }.getOrNull() } ?: runCatching {
                         val packIcon = pack?.drawableFor(r.info.componentName, dpi)
                         if (packIcon != null) engine.analyzePack(packIcon, packKey.second) else engine.analyze(r.info)
                     }.getOrElse { fallbackSource() }
@@ -158,6 +160,58 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         apps = list
         appsByKey = list.associateBy { it.key }
     }
+
+    private val pickedPacks = java.util.concurrent.ConcurrentHashMap<String, IconPack>()
+
+    /** One app's own icon choice: a pack icon exactly as the pack draws it, or a picture made into dots. */
+    private fun customSource(spec: String, dpi: Int): IconSource? = when {
+        spec.startsWith("pack:") -> {
+            val rest = spec.removePrefix("pack:")
+            val pkg = rest.substringBefore(':')
+            val name = rest.substringAfter(':')
+            val p = pickedPacks[pkg] ?: IconPack.load(context, pkg)?.also { pickedPacks[pkg] = it }
+            p?.drawableNamed(name, dpi)?.let { engine.analyzePack(it, adapt = false) }
+        }
+        spec.startsWith("file:") -> {
+            val bmp = android.graphics.BitmapFactory.decodeFile(spec.removePrefix("file:"))
+            bmp?.let { engine.analyze(android.graphics.drawable.BitmapDrawable(context.resources, it), fromPack = true) }
+        }
+        else -> null
+    }
+
+    /** Sets or clears ([spec] null) the icon picked for [app]. */
+    fun setCustomIcon(app: AppEntry, spec: String?) {
+        val m = prefs.customIcons.toMutableMap()
+        val old = m[app.key]
+        if (spec == null) m.remove(app.key) else m[app.key] = spec
+        prefs.customIcons = m
+        if (old != null && old != spec && old.startsWith("file:")) runCatching { java.io.File(old.removePrefix("file:")).delete() }
+    }
+
+    fun hasCustomIcon(app: AppEntry) = prefs.customIcons.containsKey(app.key)
+
+    /** Copies a picked picture into Monodot, square and small, and uses it as [app]'s icon. */
+    fun useIconPicture(app: AppEntry, uri: android.net.Uri) {
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching {
+                    val src = context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching null
+                    val side = minOf(src.width, src.height)
+                    val sq = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+                    val out = android.graphics.Bitmap.createScaledBitmap(sq, 256, 256, true)
+                    val dir = java.io.File(context.filesDir, "custom_icons").apply { mkdirs() }
+                    val f = java.io.File(dir, "${app.key.hashCode()}-${System.currentTimeMillis()}.png")
+                    f.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    f.absolutePath
+                }.getOrNull()
+            }
+            if (path != null) setCustomIcon(app, "file:$path")
+            else android.widget.Toast.makeText(context, com.monodot.launcher.ui.tr("Couldn't read that picture"), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** The app whose icon is being changed, or null. */
+    var changingIcon by mutableStateOf<AppEntry?>(null)
 
     private fun fallbackSource(): IconSource {
         val bmp = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)

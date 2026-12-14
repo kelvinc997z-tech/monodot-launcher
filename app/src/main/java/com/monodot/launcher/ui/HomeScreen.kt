@@ -796,6 +796,7 @@ private fun PlacedItem(
                 onMenuDismiss = { menu = false },
             ) { close ->
                 MenuItem("Move") { close(); onMove() }
+                MenuItem("Change icon") { close(); vm.changingIcon = app }
                 MenuItem("App info") { close(); vm.openAppInfo(app) }
                 MenuItem("Remove from home") { close(); vm.removeHomeItem(item.id) }
                 if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }

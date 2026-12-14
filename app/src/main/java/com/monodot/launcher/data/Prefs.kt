@@ -104,6 +104,8 @@ class Prefs(context: Context) {
     var drawerAutoKeyboard by boolPref("drawer_keyboard", false)
     var hiddenApps by stringSetPref("hidden_apps")
     var customLabels by mapPref("custom_labels")
+    /** Per-app icons: "pack:<package>:<drawable>" or "file:<path>". */
+    var customIcons by mapPref("custom_icons")
     var labelSizes by mapPref("label_sizes")
 
     // Gestures

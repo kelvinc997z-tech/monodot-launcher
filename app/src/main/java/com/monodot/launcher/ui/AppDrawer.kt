@@ -182,6 +182,7 @@ fun AppDrawer(
     val menu: @Composable androidx.compose.foundation.layout.ColumnScope.(AppEntry, () -> Unit) -> Unit = { app, close ->
         MenuItem("Rename") { close(); renaming = app }
         MenuItem("Text size") { close(); sizing = app }
+        MenuItem("Change icon") { close(); vm.changingIcon = app }
         MenuItem("Hide") { close(); vm.setHidden(app, true) }
         MenuItem("App info") { close(); vm.openAppInfo(app) }
         if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
