@@ -361,7 +361,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         LaunchCover.clear()
         // With the drawer still open, accessibility stays off until it closes.
-        if (drawer.value <= 0.005f) com.monodot.launcher.system.AccessPause.resume(context, prefs)
+        // When it's only turned on as needed, it stays off on home too, so the next app opens straight away.
+        if (com.monodot.launcher.system.AccessPause.onDemand(context, prefs)) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.pause(context, prefs) }
+        } else if (drawer.value <= 0.005f) com.monodot.launcher.system.AccessPause.resume(context, prefs)
         BlurState.paused = false
         isDefault = HomeRole.isDefault(context)
         applyStatusIcons()
@@ -420,7 +423,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             kotlinx.coroutines.delay(450)
             if (!BlurState.exact) { prefs.blurAccessAsked = true; accessPrompt = true }
         }
-        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurScreenAsked && Build.VERSION.SDK_INT >= 30 && !LockService.isEnabled && BlurState.liveWallpaperApp(context) != null) {
+        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurScreenAsked && Build.VERSION.SDK_INT >= 30 && !LockService.isEnabled && !com.monodot.launcher.system.AccessPause.paused && BlurState.liveWallpaperApp(context) != null) {
             kotlinx.coroutines.delay(450)
             if (!BlurState.exact) { prefs.blurScreenAsked = true; screenPrompt = true }
         }
@@ -428,6 +431,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
     var drawerReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
+    remember { com.monodot.launcher.system.AccessPause.sync(prefs) }
     // Touching an app icon on home switches accessibility off straight away, ahead of the tap.
     // If no app opens, it comes back on shortly after.
     var pressTick by remember { mutableIntStateOf(0) }
@@ -439,7 +443,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (pressTick == 0) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.pause(context, prefs) }
         kotlinx.coroutines.delay(1500)
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !drawerShown && !BlurState.paused && !LaunchCover.showing) {
+        if (!com.monodot.launcher.system.AccessPause.onDemand(context, prefs) &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !drawerShown && !BlurState.paused && !LaunchCover.showing) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.resume(context, prefs) }
         }
     }
@@ -450,7 +455,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         } else {
             // Back on only once the drawer has closed onto home, not while an app is opening from it.
             kotlinx.coroutines.delay(350)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !BlurState.paused) {
+            if (!com.monodot.launcher.system.AccessPause.onDemand(context, prefs) &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !BlurState.paused) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.resume(context, prefs) }
             }
         }
@@ -538,12 +544,20 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         }
         // Material You also reads its colours from this picture.
-        val wantColours = prefs.materialYou && Build.VERSION.SDK_INT >= 30 && LockService.canCapture
+        val wantColours = prefs.materialYou && Build.VERSION.SDK_INT >= 30 &&
+            (LockService.canCapture || com.monodot.launcher.system.AccessPause.paused)
         LaunchedEffect(wantScreen, wantColours, atHome, resumed.intValue, prefs.blurStrength, homeCalm) {
             if (!(wantScreen || wantColours) || !atHome || !homeCalm) return@LaunchedEffect
             kotlinx.coroutines.delay(450)
             var fresh = false
+            // Turned on only as needed: switch it on just for one picture each time you come home, then off again.
+            val oneShot = com.monodot.launcher.system.AccessPause.onDemand(context, prefs)
             while (true) {
+                if (oneShot && calmNow()) {
+                    val ready = withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.bringBack(context, prefs) }
+                    if (!ready) break
+                    kotlinx.coroutines.delay(120)
+                }
                 if (calmNow()) {
                     val shot = kotlinx.coroutines.suspendCancellableCoroutine<android.graphics.Bitmap?> { c ->
                         LockService.capture { b -> if (c.isActive) c.resumeWith(Result.success(b)) else b?.recycle() }
@@ -561,6 +575,11 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                             fresh = true
                         }
                     } else shot?.recycle()
+                }
+                if (oneShot) {
+                    // Off again straight after, unless an app is already opening (that pauses it anyway).
+                    withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.pause(context, prefs) }
+                    if (fresh) break
                 }
                 // Until there's a fresh picture, try again soon; after that, refresh now and then.
                 kotlinx.coroutines.delay(if (fresh) 3000 else 400)
@@ -636,7 +655,15 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             onOpenWallpapers = { settingsTab = SettingsTab.WALLPAPER; settingsOpen = true },
             onDoubleTap = {
                 when (prefs.doubleTap) {
-                    TapAction.LOCK -> LockService.lock(context)
+                    TapAction.LOCK -> {
+                        if (LockService.isConnected || !com.monodot.launcher.system.AccessPause.paused) LockService.lock(context)
+                        else scope.launch {
+                            // Accessibility is resting: switch it on for the lock, which turns the screen off.
+                            val ready = withContext(kotlinx.coroutines.Dispatchers.IO) { com.monodot.launcher.system.AccessPause.bringBack(context, prefs) }
+                            if (ready) LockService.lock(context)
+                            else android.widget.Toast.makeText(context, "Couldn't lock just now, try again", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     TapAction.SETTINGS -> { settingsTab = null; settingsOpen = true }
                     TapAction.DRAWER -> openDrawer()
                     TapAction.NONE -> Unit

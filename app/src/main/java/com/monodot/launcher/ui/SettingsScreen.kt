@@ -111,7 +111,7 @@ fun SettingsScreen(
     }
     val isDefault = remember(resumeTick) { HomeRole.isDefault(context) }
     val canHideIcons = remember(resumeTick) { StatusIcons.canWrite(context) }
-    val lockOn = remember(resumeTick) { LockService.isEnabled }
+    val lockOn = remember(resumeTick) { LockService.isEnabled || com.monodot.launcher.system.AccessPause.paused }
     val packs by produceState(emptyList<Pair<String, String>>()) { value = withContext(Dispatchers.IO) { IconPack.installed(context) } }
 
     val listState = rememberLazyListState()
@@ -300,6 +300,15 @@ fun SettingsScreen(
                                 "Banking apps won't open while a launcher has accessibility on. This turns it off as you open an app and back on when you're home.",
                             ) { prefs.accessPause = it }
                         }
+                        if (prefs.accessPause) item {
+                            SwitchRow(
+                                "Only when needed", prefs.accessOnDemand,
+                                "Keeps it off on the home screen too, so apps open straight away. Double tap to lock switches it on for a moment first.",
+                            ) {
+                                prefs.accessOnDemand = it
+                                if (!it) com.monodot.launcher.system.AccessPause.resume(context, prefs)
+                            }
+                        }
                         item {
                             SwitchRow(
                                 "Simple app opening", prefs.plainLaunch,
@@ -403,7 +412,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.8.8", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.8.9", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -467,7 +476,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
-        SettingsTab.ABOUT -> "2.8.8" to false
+        SettingsTab.ABOUT -> "2.8.9" to false
     }
 }
 

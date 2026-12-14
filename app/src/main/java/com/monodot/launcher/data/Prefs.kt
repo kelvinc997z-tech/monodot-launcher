@@ -71,6 +71,8 @@ class Prefs(context: Context) {
     /** Opens apps with a plain Android launch, without the zoom from the icon. */
     var plainLaunch by boolPref("plain_launch", false)
     var accessPause by boolPref("access_pause", true)
+    /** Keeps accessibility off on home too, switching it on only for a lock or a blur picture. */
+    var accessOnDemand by boolPref("access_on_demand", true)
     var widgetCards by boolPref("widget_cards", true)
 
     // Icons

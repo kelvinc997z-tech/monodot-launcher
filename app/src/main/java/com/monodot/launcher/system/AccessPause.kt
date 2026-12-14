@@ -20,6 +20,24 @@ object AccessPause {
     var paused by androidx.compose.runtime.mutableStateOf(false)
         private set
 
+    /** True when accessibility stays off on home as well, and comes on only when it's needed. */
+    fun onDemand(context: Context, prefs: Prefs) = prefs.accessPause && prefs.accessOnDemand && StatusIcons.canWrite(context)
+
+    /** Reads whether Monodot left the service off, after the launcher restarts. */
+    fun sync(prefs: Prefs) { paused = prefs.sp.getBoolean(PAUSED, false) }
+
+    /**
+     * Switches the service on just for a moment and waits until Android has it running.
+     * True when it's ready. Call off the main thread.
+     */
+    fun bringBack(context: Context, prefs: Prefs, timeoutMs: Long = 1500): Boolean {
+        if (LockService.isConnected) return true
+        resume(context, prefs)
+        val start = android.os.SystemClock.uptimeMillis()
+        while (!LockService.isConnected && android.os.SystemClock.uptimeMillis() - start < timeoutMs) Thread.sleep(25)
+        return LockService.isConnected
+    }
+
     /** Called the moment a finger lands on an app icon, so accessibility can start switching off before the tap ends. */
     @Volatile var pressHook: (() -> Unit)? = null
 
