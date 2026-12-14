@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -293,7 +295,7 @@ private fun <T> SlidingSegments(options: List<Pair<T, String>>, selected: T, onS
                     )
                 }
                 .pointerInput(n, segW) {
-                    androidx.compose.foundation.gestures.detectTapGestures { o ->
+                    detectTapGestures { o ->
                         val i = (o.x / segW).toInt().coerceIn(0, n - 1)
                         pick(i)
                         scope.launch { pos.animateTo(i.toFloat(), settle) }
@@ -301,7 +303,7 @@ private fun <T> SlidingSegments(options: List<Pair<T, String>>, selected: T, onS
                 }
                 .pointerInput(n, segW) {
                     var cur = 0f
-                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    detectHorizontalDragGestures(
                         onDragStart = { o ->
                             dragging = true
                             cur = (o.x / segW - 0.5f).coerceIn(0f, (n - 1).toFloat())

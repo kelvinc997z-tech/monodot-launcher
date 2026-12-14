@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,7 +60,7 @@ fun Modifier.trackTap(t: TapTrack): Modifier = this.pointerInput(t) {
 }
 
 /** A plain click that ignores brushes, swipes and touches that only stop a moving list. */
-fun Modifier.guardedClick(onClick: () -> Unit): Modifier = androidx.compose.ui.composed {
+fun Modifier.guardedClick(onClick: () -> Unit): Modifier = composed {
     val t = androidx.compose.runtime.remember { TapTrack() }
     this.trackTap(t).clickable { if (t.allows()) onClick() }
 }
