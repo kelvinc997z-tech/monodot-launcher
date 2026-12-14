@@ -9,6 +9,9 @@
     <!-- Weather widget (Open-Meteo). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Only to read the wallpaper picture for the drawer blur. Android 13+ keeps it behind all-files access. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <!-- Auto-rotate widget; Android asks the user before this works. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Optional: hides single status bar icons on home. Only works after the user grants it over ADB. -->

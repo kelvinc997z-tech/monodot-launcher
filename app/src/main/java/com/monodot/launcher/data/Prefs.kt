@@ -79,6 +79,8 @@ class Prefs(context: Context) {
     var drawerSearch by boolPref("drawer_search", true)
     // The Monodot wallpaper last set on the home screen: name|accent|the phone's wallpaper id at the time.
     var stockWallpaper by stringPref("stock_wallpaper", "")
+    // A picture chosen to stand in for the wallpaper in the blur: path|the phone's wallpaper id at the time.
+    var blurPicture by stringPref("blur_picture", "")
     var drawerAutoKeyboard by boolPref("drawer_keyboard", false)
     var hiddenApps by stringSetPref("hidden_apps")
     var customLabels by mapPref("custom_labels")

@@ -2,6 +2,8 @@
 
 package com.monodot.launcher.ui
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -127,7 +129,6 @@ fun SettingsScreen(
             } else {
                 Text(tab.label, color = p.fg, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
             }
-            PillButton("Done", primary = false, onClick = onClose)
         }
         CompositionLocalProvider(LocalSettingCards provides true) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
@@ -235,11 +236,12 @@ fun SettingsScreen(
                 }
             }
             item {
-                SwitchRow("Blur", prefs.menuBlur, "Frosts the wallpaper and home screen behind the drawer. Needs some transparency to show.") { prefs.menuBlur = it }
+                SwitchRow("Blur", prefs.menuBlur, "Frosts the wallpaper and home screen behind the drawer") { prefs.menuBlur = it }
             }
             if (prefs.menuBlur) item {
                 SliderRow("Blur strength", prefs.blurStrength, 0.1f..1f, valueText = "${(prefs.blurStrength * 100).roundToInt()}%") { prefs.blurStrength = it }
             }
+            if (prefs.menuBlur) item { BlurPictureRow(vm) }
             if (prefs.drawerLayout == DrawerLayout.GRID) item {
                 ChoiceRow("Columns", (3..6).map { it to "$it" }, prefs.drawerColumns) { prefs.drawerColumns = it }
             }
@@ -329,7 +331,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.2.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.2.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -506,5 +508,47 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
                 Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
             }
         }, onDismiss = { choosing = null })
+    }
+}
+
+
+/** Says what the blur is made from, and offers a way to use the real wallpaper picture when the phone hides it. */
+@Composable
+private fun BlurPictureRow(vm: LauncherViewModel) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val prefs = vm.prefs
+    val source = BlurState.source
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val path = BlurState.importPicture(context, uri)
+            if (path != null) prefs.blurPicture = "$path|${BlurState.wallpaperId(context)}"
+        }
+    }
+    val askRead = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val note = when (source) {
+        BlurSource.MONODOT -> "Blurring your Monodot wallpaper."
+        BlurSource.PHONE -> "Blurring your wallpaper."
+        BlurSource.PICKED -> "Blurring the picture you chose."
+        BlurSource.COLOURS, BlurSource.NONE ->
+            "Your phone keeps the wallpaper picture private, so the blur can't use it yet. Allow access, or choose the same picture from your gallery."
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+        Text(note, color = p.fg3, fontSize = 13.sp)
+        if (source != BlurSource.MONODOT && source != BlurSource.PHONE) {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Allow access", primary = false) {
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        context.startSafely(
+                            Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
+                        )
+                    } else {
+                        askRead.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                    }
+                }
+                PillButton(if (source == BlurSource.PICKED) "Change picture" else "Choose picture", primary = false) { pick.launch("image/*") }
+            }
+        }
     }
 }

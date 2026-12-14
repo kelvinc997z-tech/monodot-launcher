@@ -405,7 +405,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             p.isDark -> Color.Black.copy(alpha = prefs.wallpaperDim)
             else -> Color.White.copy(alpha = prefs.wallpaperDim)
         }
-        val blurOn = prefs.menuBlur && prefs.menuOpacity < 0.99f
+        // Blur is its own setting: it shows at any transparency, with the drawer tint kept light over it.
+        val blurOn = prefs.menuBlur
         val blurPx = with(density) { (8 + 34 * prefs.blurStrength).dp.toPx() }
         // A blurred copy of the wallpaper fades in over the real one as the drawer opens.
         val blurredWall = rememberBlurredWallpaper(prefs, prefs.blurStrength, enabled = blurOn && prefs.showWallpaper && drawerReady)
@@ -452,7 +453,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     renderEffect = if (blurOn && cover > 0.02f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BlurEffect(blurPx * cover, blurPx * cover, TileMode.Decal) else null
                     // With blur, the home screen stays faintly behind the drawer as frosted glass.
                     // Without it, it fades out fully so only the wallpaper shows through.
-                    alpha = 1f - cover * (if (blurOn) 0.55f + 0.45f * prefs.menuOpacity else 1f)
+                    alpha = 1f - cover * (if (blurOn) 0.8f else 1f)
                     val s = 1f - 0.06f * cover
                     scaleX = s; scaleY = s
                 },

@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,24 @@ import kotlin.math.roundToInt
  * Sources, best first: a Monodot wallpaper (drawn again here), the wallpaper picture when the phone lets
  * apps read it, and otherwise a soft blend of the wallpaper's own colours.
  */
+/** Where the blur's picture comes from, so settings can say so and offer a fix. */
+enum class BlurSource { NONE, MONODOT, PHONE, PICKED, COLOURS }
+
+object BlurState {
+    var source by mutableStateOf(BlurSource.NONE)
+
+    /** The phone's wallpaper id right now, or -1. */
+    fun wallpaperId(context: Context): Int = currentId(context)
+
+    /** Copies a picture the user chose to stand in for the wallpaper in the blur. */
+    fun importPicture(context: Context, uri: android.net.Uri): String? = runCatching {
+        val f = java.io.File(context.filesDir, "blur-picture-${System.currentTimeMillis()}")
+        context.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } } ?: return null
+        context.filesDir.listFiles()?.filter { it.name.startsWith("blur-picture-") && it != f }?.forEach { it.delete() }
+        f.absolutePath
+    }.getOrNull()
+}
+
 @Composable
 fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean): ImageBitmap? {
     val context = LocalContext.current
@@ -53,7 +72,7 @@ fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean): I
             }
         } else null
         // The wallpaper may have changed while another app was open.
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_START) changes++ }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) changes++ }
         lifecycle.addObserver(obs)
         onDispose {
             if (Build.VERSION.SDK_INT >= 27 && listener != null) runCatching { wm.removeOnColorsChangedListener(listener) }
@@ -61,11 +80,13 @@ fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean): I
         }
     }
     val stock = prefs.stockWallpaper
+    val picked = prefs.blurPicture
     val key = (strength * 10).roundToInt()
-    val state = produceState<ImageBitmap?>(null, enabled, changes, stock, key) {
+    val state = produceState<ImageBitmap?>(null, enabled, changes, stock, picked, key) {
         if (!enabled) { value = null; return@produceState }
-        val made = withContext(Dispatchers.Default) { runCatching { build(context, stock, strength) }.getOrNull() }
-        if (made != null) value = made
+        val made = withContext(Dispatchers.Default) { runCatching { build(context, stock, picked, strength) }.getOrNull() }
+        BlurState.source = made?.second ?: BlurSource.NONE
+        value = made?.first
     }
     return state.value
 }
@@ -73,12 +94,17 @@ fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean): I
 private fun currentId(context: Context): Int =
     runCatching { WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
 
-private fun build(context: Context, stock: String, strength: Float): ImageBitmap? {
+private fun build(context: Context, stock: String, picked: String, strength: Float): Pair<ImageBitmap, BlurSource>? {
     val (sw, sh) = StockWallpaper.screenSize(context)
     // Small on purpose: blur hides detail anyway, and a small picture blurs fast and scales up smoothly.
     val w = 108
     val h = (w * sh.toFloat() / sw).roundToInt().coerceAtLeast(1)
-    val source = ownWallpaper(context, stock, sw, sh) ?: phoneWallpaper(context) ?: colourBlend(context, w, h) ?: return null
+    var kind = BlurSource.MONODOT
+    val source = ownWallpaper(context, stock, sw, sh)
+        ?: phoneWallpaper(context)?.also { kind = BlurSource.PHONE }
+        ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
+        ?: colourBlend(context, w, h)?.also { kind = BlurSource.COLOURS }
+        ?: return null
     val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     // Crop the middle to the screen's shape, like the home screen shows it.
     val scale = max(w.toFloat() / source.width, h.toFloat() / source.height)
@@ -92,7 +118,21 @@ private fun build(context: Context, stock: String, strength: Float): ImageBitmap
     boxBlur(small, radius)
     boxBlur(small, radius)
     boxBlur(small, radius)
-    return small.asImageBitmap()
+    return small.asImageBitmap() to kind
+}
+
+/** A picture the user chose for the blur, while the wallpaper is still the one it was chosen for. */
+private fun pickedPicture(context: Context, picked: String): Bitmap? {
+    val parts = picked.split("|")
+    if (parts.size != 2) return null
+    val id = currentId(context)
+    if (id != -1 && parts[1].toIntOrNull() != id) return null
+    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(parts[0], opts)
+    if (opts.outWidth <= 0) return null
+    var sample = 1
+    while (min(opts.outWidth, opts.outHeight) / (sample * 2) >= 360) sample *= 2
+    return android.graphics.BitmapFactory.decodeFile(parts[0], android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
 /** The Monodot wallpaper, if Monodot set the wallpaper that is on the home screen now. */
@@ -110,7 +150,7 @@ private fun ownWallpaper(context: Context, stock: String, sw: Int, sh: Int): Bit
 private fun phoneWallpaper(context: Context): Bitmap? = runCatching {
     val wm = WallpaperManager.getInstance(context)
     if (wm.wallpaperInfo != null) return null // a live wallpaper has no single picture
-    val d = wm.peekFastDrawable() ?: wm.peekDrawable() ?: return null
+    val d = runCatching { wm.peekDrawable() }.getOrNull() ?: runCatching { wm.drawable }.getOrNull() ?: runCatching { wm.peekFastDrawable() }.getOrNull() ?: return null
     val iw = d.intrinsicWidth.takeIf { it > 0 } ?: return null
     val ih = d.intrinsicHeight.takeIf { it > 0 } ?: return null
     val k = min(1f, 360f / min(iw, ih))
