@@ -242,7 +242,6 @@ fun SettingsScreen(
             if (prefs.menuBlur) item {
                 SliderRow("Blur strength", prefs.blurStrength, 0.1f..1f, valueText = "${(prefs.blurStrength * 100).roundToInt()}%") { prefs.blurStrength = it }
             }
-            if (prefs.menuBlur) item { BlurPictureRow(vm) }
             if (prefs.drawerLayout == DrawerLayout.GRID) item {
                 ChoiceRow("Columns", (3..6).map { it to "$it" }, prefs.drawerColumns) { prefs.drawerColumns = it }
             }
@@ -332,7 +331,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.4.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.4.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }

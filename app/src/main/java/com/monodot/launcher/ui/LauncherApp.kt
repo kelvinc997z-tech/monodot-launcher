@@ -397,7 +397,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // ---- status bar ----
     val drawerShown by remember { derivedStateOf { drawer.value > 0.005f } }
     LaunchedEffect(drawerShown, prefs.menuBlur) {
-        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurAccessAsked && !WallpaperAccess.granted(context) && !BlurState.usingSystemBlur && BlurState.liveWallpaperApp(context) == null) {
+        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurAccessAsked && !WallpaperAccess.granted(context) && BlurState.liveWallpaperApp(context) == null) {
             kotlinx.coroutines.delay(450)
             if (!BlurState.exact) { prefs.blurAccessAsked = true; accessPrompt = true }
         }
@@ -442,16 +442,42 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 onDispose { runCatching { wm.removeCrossWindowBlurEnabledListener(l) } }
             }
         }
-        val useSystemBlur = blurOn && prefs.showWallpaper && systemBlur && !BlurState.exact
+        // Ask for the phone's blur whenever Monodot can't read the wallpaper itself, even if the phone says it's off:
+        // some phones still blur, and the ones that don't simply show the wallpaper as it is.
+        val useSystemBlur = blurOn && prefs.showWallpaper && !BlurState.exact && Build.VERSION.SDK_INT >= 31
         SideEffect { BlurState.usingSystemBlur = useSystemBlur }
         LaunchedEffect(useSystemBlur, blurPx) {
             val window = activity?.window ?: return@LaunchedEffect
             if (Build.VERSION.SDK_INT < 31) return@LaunchedEffect
-            if (!useSystemBlur) { runCatching { window.setBackgroundBlurRadius(0) }; return@LaunchedEffect }
+            val clear = {
+                runCatching { window.setBackgroundBlurRadius(0) }
+                runCatching {
+                    if (window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0) {
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    }
+                }
+            }
+            if (!useSystemBlur) { clear(); return@LaunchedEffect }
             var last = -1
+            var lastBehind = -1
             snapshotFlow { drawer.value }.collect { d ->
-                val r = (blurPx * d.coerceIn(0f, 1f)).roundToInt()
+                val f = d.coerceIn(0f, 1f)
+                val r = (blurPx * f).roundToInt()
                 if (r != last) { last = r; runCatching { window.setBackgroundBlurRadius(r) } }
+                // The older blur-behind request too, in a few steps so the window isn't laid out every frame.
+                val step = (f * 4).roundToInt()
+                if (step != lastBehind) {
+                    lastBehind = step
+                    runCatching {
+                        if (step == 0) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        else {
+                            val a = window.attributes
+                            a.flags = a.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                            a.blurBehindRadius = (blurPx * step / 4f).roundToInt()
+                            window.attributes = a
+                        }
+                    }
+                }
             }
         }
         if (blurOn && prefs.showWallpaper && blurredWall != null && !useSystemBlur) {

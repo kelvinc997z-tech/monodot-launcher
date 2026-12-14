@@ -114,12 +114,10 @@ fun rememberBlurredWallpaper(prefs: Prefs, strength: Float, enabled: Boolean, ti
         // Finish the picture even if another change comes in meanwhile, so the blur never gets stuck empty,
         // and keep showing the last picture until the new one is ready.
         withContext(Dispatchers.Default + NonCancellable) {
+            // No stand-in colours or pictures: if the real wallpaper can't be read, the phone's own blur does it.
             val made = runCatching { build(context, stock, picked, strength) }.getOrNull()
-                ?: runCatching { wash(tintA, tintB, 108, 240, strength) to BlurSource.COLOURS }.getOrNull()
-            if (made != null) {
-                BlurState.source = made.second
-                state.value = made.first
-            }
+            BlurState.source = made?.second ?: BlurSource.NONE
+            state.value = made?.first
         }
     }
     return state.value
@@ -140,8 +138,6 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
     val source = live ?: ownWallpaper(context, stock, sw, sh)
         // Without access, newer Android hands out its default picture instead, so only ask once access is allowed.
         ?: (if (WallpaperAccess.granted(context)) phoneWallpaper(context) else null)?.also { kind = BlurSource.PHONE }
-        ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
-        ?: colourBlend(context, w, h)?.also { kind = BlurSource.COLOURS }
         ?: return null
     val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     // Crop the middle to the screen's shape, like the home screen shows it.
