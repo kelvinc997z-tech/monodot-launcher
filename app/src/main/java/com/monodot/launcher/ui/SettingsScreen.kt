@@ -332,7 +332,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.3.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.3.4", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -554,7 +554,7 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
     val askRead = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val note = when (source) {
         BlurSource.MONODOT -> "Blurring your Monodot wallpaper."
-        BlurSource.PHONE -> "Blurring your wallpaper."
+        BlurSource.PHONE -> "Blurring your wallpaper. If it shows a different picture, choose yours from your gallery."
         BlurSource.PICKED -> "Blurring the picture you chose."
         BlurSource.PREVIEW -> "Blurring your live wallpaper's preview. For the exact picture, choose it from your gallery."
         BlurSource.COLOURS, BlurSource.NONE ->
@@ -562,7 +562,7 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
         Text(note, color = p.fg3, fontSize = 13.sp)
-        if (source != BlurSource.MONODOT && source != BlurSource.PHONE) {
+        if (source != BlurSource.MONODOT) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Allow access", primary = false) {
