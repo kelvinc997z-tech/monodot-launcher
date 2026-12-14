@@ -24,6 +24,12 @@ data class Weather(
     val fetchedAt: Long,
 )
 
+/** A place the weather can be for, as the geocoder found it. */
+data class Place(val name: String, val region: String, val country: String, val lat: Double, val lon: Double) {
+    val label: String get() = listOf(name, region, country).filter { it.isNotBlank() }.distinct().joinToString(", ")
+    val where: String get() = listOf(region, country).filter { it.isNotBlank() && it != name }.distinct().joinToString(", ")
+}
+
 sealed interface WeatherState {
     data object NeedsCity : WeatherState
     data object Loading : WeatherState
@@ -82,7 +88,8 @@ class WeatherRepo(private val prefs: Prefs) {
             lat = r.getDouble("latitude"); lon = r.getDouble("longitude")
             name = r.optString("name", city)
             prefs.weatherLat = lat.toFloat(); prefs.weatherLon = lon.toFloat()
-            prefs.sp.edit().putString("weather_geo_city", city).putString("weather_geo_name", name).apply()
+            val label = listOf(name, r.optString("admin1"), r.optString("country")).filter { it.isNotBlank() }.distinct().joinToString(", ")
+            prefs.sp.edit().putString("weather_geo_city", city).putString("weather_geo_name", name).putString("weather_place", label).apply()
         } else {
             name = prefs.sp.getString("weather_geo_name", city) ?: city
         }
@@ -103,6 +110,39 @@ class WeatherRepo(private val prefs: Prefs) {
             fetchedAt = System.currentTimeMillis(),
         ).also { if (name.isNotBlank()) prefs.sp.edit().putString("weather_display", name).apply() }
     }
+
+    /** Places that match what was typed, so you can pick the right one. */
+    suspend fun search(query: String): List<Place> = withContext(Dispatchers.IO) {
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val arr = get("https://geocoding-api.open-meteo.com/v1/search?name=$q&count=8&format=json").optJSONArray("results")
+            ?: return@withContext emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            Place(o.optString("name"), o.optString("admin1"), o.optString("country"), o.getDouble("latitude"), o.getDouble("longitude"))
+        }
+    }
+
+    /** Use this exact place from now on. */
+    fun choose(p: Place) {
+        prefs.weatherLat = p.lat.toFloat(); prefs.weatherLon = p.lon.toFloat()
+        prefs.sp.edit()
+            .putString("weather_geo_city", p.name).putString("weather_geo_name", p.name)
+            .putString("weather_place", p.label).putString("weather_display", p.name)
+            .apply()
+        prefs.weatherCity = p.name
+    }
+
+    /** The place the weather is for now, if it has been found. */
+    val chosen: Place?
+        get() {
+            val lat = prefs.weatherLat.toDouble(); val lon = prefs.weatherLon.toDouble()
+            val city = prefs.weatherCity.trim()
+            if (lat.isNaN() || lon.isNaN() || city.isEmpty()) return null
+            if (!city.equals(prefs.sp.getString("weather_geo_city", null), true)) return null
+            val label = prefs.sp.getString("weather_place", null) ?: city
+            val parts = label.split(", ")
+            return Place(parts.first(), parts.drop(1).dropLast(1).joinToString(", "), if (parts.size > 1) parts.last() else "", lat, lon)
+        }
 
     val displayCity: String get() = prefs.sp.getString("weather_display", null) ?: prefs.weatherCity
 

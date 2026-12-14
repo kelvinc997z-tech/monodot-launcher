@@ -103,23 +103,10 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                 WidgetType.ANALOG_CLOCK -> SwitchRow("Second dot", live.opt("seconds", "1") == "1") { set("seconds", if (it) "1" else "0") }
                 WidgetType.CALENDAR -> SwitchRow("Week starts on Monday", live.opt("monday", "1") == "1") { set("monday", if (it) "1" else "0") }
                 WidgetType.WEATHER -> {
-                    var city by remember { mutableStateOf(vm.prefs.weatherCity) }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = city, onValueChange = { city = it }, singleLine = true,
-                        label = { Text("City") }, modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.fg, unfocusedBorderColor = p.line, focusedTextColor = p.fg,
-                            unfocusedTextColor = p.fg, focusedLabelColor = p.fg2, unfocusedLabelColor = p.fg3, cursorColor = p.accent,
-                        ),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    PillButton("Save city", Modifier.fillMaxWidth()) {
-                        vm.prefs.weatherCity = city.trim()
-                        scope.launch { vm.weather.refresh(force = true) }
-                    }
+                    WeatherPlacePicker(vm)
                     SwitchRow("Fahrenheit", vm.prefs.weatherFahrenheit) { vm.prefs.weatherFahrenheit = it }
-                    Text("Weather comes from Open-Meteo for the city you type.", color = p.fg3, fontSize = 12.sp)
+                    Text("Weather comes from Open-Meteo for the place you pick.", color = p.fg3, fontSize = 12.sp)
                 }
                 WidgetType.PROGRESS -> ChoiceRow("Show progress of", PROGRESS_MODES, live.opt("mode", "day")) { set("mode", it) }
                 WidgetType.WORLD_CLOCK -> ChoiceRow("City", WORLD_CITIES.map { it.second to it.first }, live.opt("tz", "Europe/London")) { set("tz", it) }
@@ -249,5 +236,82 @@ fun WidgetPicker(
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(24.dp)) }
         }
+    }
+}
+
+
+/** Type a city, pick the right one from the list, and see it on a map before trusting the weather. */
+@Composable
+private fun WeatherPlacePicker(vm: LauncherViewModel) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    var query by remember { mutableStateOf(vm.prefs.weatherCity) }
+    var typed by remember { mutableStateOf(false) }
+    var current by remember { mutableStateOf(vm.weather.chosen) }
+    var results by remember { mutableStateOf<List<com.monodot.launcher.system.Place>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    // The place for a city saved before this version, found once so the map can show it.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (current == null && vm.prefs.weatherCity.isNotBlank()) {
+            runCatching { vm.weather.search(vm.prefs.weatherCity) }.getOrNull()?.firstOrNull()?.let {
+                if (current == null) { vm.weather.choose(it); current = it }
+            }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(query, typed) {
+        val q = query.trim()
+        if (!typed || q.length < 2) { results = emptyList(); searching = false; failed = false; return@LaunchedEffect }
+        kotlinx.coroutines.delay(400)
+        searching = true; failed = false
+        val r = runCatching { vm.weather.search(q) }
+        results = r.getOrDefault(emptyList())
+        failed = r.isFailure
+        searching = false
+    }
+    OutlinedTextField(
+        value = query, onValueChange = { query = it; typed = true }, singleLine = true,
+        label = { Text("Search for your city") }, modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = p.fg, unfocusedBorderColor = p.line, focusedTextColor = p.fg,
+            unfocusedTextColor = p.fg, focusedLabelColor = p.fg2, unfocusedLabelColor = p.fg3, cursorColor = p.accent,
+        ),
+    )
+    if (typed && query.trim().length >= 2) {
+        Spacer(Modifier.height(6.dp))
+        when {
+            searching && results.isEmpty() -> Text("Searching…", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+            failed -> Text("Couldn't search right now. Check your connection.", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+            results.isEmpty() -> Text("No places with that name.", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.cardHigh)) {
+            results.forEach { place ->
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            vm.weather.choose(place)
+                            current = place
+                            typed = false
+                            query = place.name
+                            results = emptyList()
+                            focus.clearFocus()
+                            scope.launch { vm.weather.refresh(force = true) }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(place.name, color = p.fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    if (place.where.isNotBlank()) Text(place.where, color = p.fg3, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+    current?.let { place ->
+        Spacer(Modifier.height(12.dp))
+        Text("Showing weather for", color = p.fg3, fontSize = 12.sp)
+        Text(place.label, color = p.fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        PlaceMap(place.lat, place.lon, Modifier.fillMaxWidth().height(190.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
