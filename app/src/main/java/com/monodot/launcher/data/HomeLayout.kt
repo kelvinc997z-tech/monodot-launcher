@@ -21,6 +21,7 @@ enum class WidgetType(val label: String, val sizes: List<Pair<Int, Int>>) {
     WORLD_CLOCK("World clock", listOf(1 to 1, 2 to 1)),
     SHORTCUT("Quick panel", listOf(1 to 1, 2 to 1)),
     STORAGE("Storage", listOf(1 to 1, 2 to 1)),
+    PIXEL("Dot picture", listOf(2 to 2, 1 to 1, 4 to 2, 4 to 4)),
     SEARCH("Search bar", listOf(4 to 1, 3 to 1, 2 to 1, 1 to 1)),
     ANDROID("Android widget", listOf(2 to 1, 2 to 2, 4 to 1, 4 to 2, 4 to 3)),
 }

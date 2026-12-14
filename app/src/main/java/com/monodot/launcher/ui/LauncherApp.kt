@@ -35,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlin.math.roundToInt
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -381,7 +383,18 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         Box(Modifier.fillMaxSize().background(scrim))
 
         val blurOn = prefs.menuBlur && prefs.menuOpacity < 0.99f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        val blurPx = with(density) { 22.dp.toPx() }
+        val blurPx = with(density) { (8 + 34 * prefs.blurStrength).dp.toPx() }
+        // The wallpaper sits behind the window, so it is blurred by the window itself where the phone allows it.
+        LaunchedEffect(blurOn, blurPx) {
+            val window = activity?.window ?: return@LaunchedEffect
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@LaunchedEffect
+            if (!blurOn) { runCatching { window.setBackgroundBlurRadius(0) }; return@LaunchedEffect }
+            var last = -1
+            snapshotFlow { drawer.value }.collect { d ->
+                val r = (blurPx * d).roundToInt()
+                if (r != last) { last = r; runCatching { window.setBackgroundBlurRadius(r) } }
+            }
+        }
         HomeScreen(
             vm = vm,
             introKey = introKey,
@@ -464,7 +477,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     pickerOpen = false
                     settingsOpen = false
                     val added = vm.layout.items.lastOrNull()
-                    if (type == WidgetType.WEATHER && prefs.weatherCity.isBlank()) editing = added
+                    if ((type == WidgetType.WEATHER && prefs.weatherCity.isBlank()) || type == WidgetType.PIXEL) editing = added
                     else moving = added?.id
                 },
                 onPickAndroid = { info ->

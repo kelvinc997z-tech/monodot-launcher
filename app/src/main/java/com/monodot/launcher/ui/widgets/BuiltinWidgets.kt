@@ -286,6 +286,17 @@ fun BuiltinWidget(
                 SearchWidget(google, w, item.opt("hint", ""))
             }
         }
+        WidgetType.PIXEL -> {
+            val path = item.opt("img", "").ifBlank { null }
+            WidgetFrame(item, w, h, cards, { if (path == null) onOpenOptions() }, onLongPress, modifier) {
+                PixelWidget(
+                    path, w, h,
+                    density = item.opt("dots", "14").toIntOrNull() ?: 14,
+                    mono = item.opt("mono", "0") == "1",
+                    play = item.opt("play", "1") == "1",
+                )
+            }
+        }
         WidgetType.ANDROID -> Unit
     }
 }

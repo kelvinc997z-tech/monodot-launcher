@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -98,23 +99,42 @@ fun AppIcon(app: AppEntry, style: IconStyle, shape: IconShape, size: Dp, modifie
 
 /** A label under an icon, in the chosen label font. */
 @Composable
-fun AppLabel(text: String, font: LabelFont, sizeSp: Float, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Center) {
+fun AppLabel(
+    text: String, font: LabelFont, sizeSp: Float, modifier: Modifier = Modifier,
+    align: TextAlign = TextAlign.Center, lines: Int = 1,
+) {
     val p = LocalPalette.current
     if (font == LabelFont.DOTS) {
         val pitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f)
         val wide = remember(text) { text.any(DotFont::isWide) }
         // CJK uses a finer, taller grid so each character keeps its strokes; about 1.7x the height of capitals.
         val dot = if (wide) pitch * 0.72f else pitch
-        val clean = remember(text) { DotFont.sanitize(text).let { if (wide) DotFont.fit(it, 82) else it.take(9) } }
-        Box(modifier, contentAlignment = Alignment.Center) {
-            DotMatrixText(clean, dotPitch = dot.dp, color = p.fg)
+        val rows = remember(text, lines) { dotLines(DotFont.sanitize(text), if (wide) 82 else 58, lines) }
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((pitch * 2).dp)) {
+            rows.forEach { DotMatrixText(it, dotPitch = dot.dp, color = p.fg) }
         }
     } else {
         Text(
-            text, modifier = modifier, color = p.fg, fontSize = sizeSp.sp, maxLines = 1,
+            text, modifier = modifier, color = p.fg, fontSize = sizeSp.sp, maxLines = lines,
+            lineHeight = (sizeSp * 1.15f).sp,
             overflow = TextOverflow.Ellipsis, textAlign = align, fontFamily = font.family(),
         )
     }
+}
+
+/** Splits a dot label into up to [lines] lines of at most [maxCols] dots, breaking between words where it can. */
+private fun dotLines(text: String, maxCols: Int, lines: Int): List<String> {
+    val out = ArrayList<String>()
+    var rest = text.trim()
+    while (rest.isNotEmpty() && out.size < lines) {
+        if (DotFont.layout(rest).columns <= maxCols) { out += rest; break }
+        val last = out.size == lines - 1
+        val fitted = DotFont.fit(rest, maxCols)
+        val cut = if (!last) fitted.lastIndexOf(' ').takeIf { it > 0 } ?: fitted.length else fitted.length
+        out += rest.take(cut).trim()
+        rest = rest.drop(cut).trim()
+    }
+    return out.ifEmpty { listOf("") }
 }
 
 /** Screen bounds of a composable, for the "open from icon" animation. */
@@ -136,6 +156,7 @@ fun AppTile(
     labelFont: LabelFont,
     labelSize: Float,
     onOpen: (View, Rect) -> Unit,
+    labelLines: Int = 1,
     modifier: Modifier = Modifier,
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
@@ -176,7 +197,11 @@ fun AppTile(
             )
             if (showLabel) {
                 Spacer(Modifier.height(6.dp))
-                AppLabel(app.label, labelFont, labelSize, Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp))
+                AppLabel(
+                    app.label, labelFont, labelSize,
+                    if (labelLines > 1) Modifier.width(iconSize + 26.dp) else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
+                    lines = labelLines,
+                )
             }
         }
         MonoMenu(menuOpen, { menuOpen = false }) { menu { menuOpen = false } }

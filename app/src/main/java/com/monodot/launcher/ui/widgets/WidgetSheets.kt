@@ -2,6 +2,8 @@
 
 package com.monodot.launcher.ui.widgets
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -122,6 +124,23 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                 WidgetType.PROGRESS -> ChoiceRow("Show progress of", PROGRESS_MODES, live.opt("mode", "day")) { set("mode", it) }
                 WidgetType.WORLD_CLOCK -> ChoiceRow("City", WORLD_CITIES.map { it.second to it.first }, live.opt("tz", "Europe/London")) { set("tz", it) }
                 WidgetType.SHORTCUT -> ChoiceRow("Opens", SHORTCUT_PANELS, live.opt("panel", "wifi")) { set("panel", it) }
+                WidgetType.PIXEL -> {
+                    val context = LocalContext.current
+                    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                        if (uri != null) scope.launch {
+                            val old = live.opt("img", "")
+                            val path = PixelArt.import(context, uri, live.id)
+                            if (path != null) { set("img", path); PixelArt.delete(old) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    PillButton(if (live.opt("img", "").isBlank()) "Choose a picture or GIF" else "Change picture", Modifier.fillMaxWidth()) {
+                        pick.launch("image/*")
+                    }
+                    ChoiceRow("Dots", listOf("10" to "Large", "14" to "Medium", "20" to "Fine"), live.opt("dots", "14")) { set("dots", it) }
+                    ChoiceRow("Colours", listOf("0" to "Picture", "1" to "Mono"), live.opt("mono", "0")) { set("mono", it) }
+                    SwitchRow("Play GIFs", live.opt("play", "1") == "1") { set("play", if (it) "1" else "0") }
+                }
                 WidgetType.SEARCH -> {
                     ChoiceRow("Searches with", listOf("apps" to "Monodot", "google" to "Google"), live.opt("engine", "apps")) { set("engine", it) }
                     var hint by remember { mutableStateOf(live.opt("hint", "")) }

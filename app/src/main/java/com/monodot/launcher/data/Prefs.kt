@@ -50,6 +50,8 @@ class Prefs(context: Context) {
     /** How solid the app drawer and settings are (1 = solid). */
     var menuOpacity by floatPref("menu_opacity", 0.9f)
     var menuBlur by boolPref("menu_blur", true)
+    /** How strong the drawer blur is, 0..1. */
+    var blurStrength by floatPref("blur_strength", 0.5f)
 
     // Home
     var homeColumns by intPref("home_cols", 4)

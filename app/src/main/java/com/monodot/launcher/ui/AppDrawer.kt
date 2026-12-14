@@ -228,6 +228,7 @@ fun AppDrawer(
                         AppTile(
                             app = app, iconSize = (56 * prefs.iconScale).dp, style = prefs.iconStyle, shape = prefs.iconShape,
                             showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
+                            labelLines = 2,
                             onOpen = { v, r -> launch(app, v, r) },
                         ) { close -> menu(app, close) }
                     }
