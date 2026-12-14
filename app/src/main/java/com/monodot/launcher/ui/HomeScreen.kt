@@ -249,11 +249,11 @@ fun HomeScreen(
         var dragging by remember { mutableStateOf(false) }
         var resizing by remember { mutableStateOf(false) }
         // An item that was just dropped and is still gliding into its new cell.
-        var settlingId by remember { mutableStateOf<String?>(null) }
+        var settlingId by remember { mutableStateOf<Long?>(null) }
         LaunchedEffect(movingId, moving == null) { if (movingId != null && moving == null) onMovingChange(null) }
         val exitMove by rememberUpdatedState { onMovingChange(null) }
 
-        fun beginMove(id: String, lift: Boolean) {
+        fun beginMove(id: Long, lift: Boolean) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero); grow.snapTo(Offset.Zero) }
             settlingId = null
             resizing = false
@@ -272,7 +272,7 @@ fun HomeScreen(
             return w to h
         }
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
-        fun dropAt(id: String, thenExit: Boolean) {
+        fun dropAt(id: Long, thenExit: Boolean) {
             dragging = false
             val cur = placedNow.firstOrNull { it.item.id == id }
             if (thenExit) { settlingId = id; onMovingChange(null) }
