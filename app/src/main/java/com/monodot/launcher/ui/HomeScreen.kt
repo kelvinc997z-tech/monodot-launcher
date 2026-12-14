@@ -3,27 +3,46 @@ package com.monodot.launcher.ui
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,51 +51,82 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.monodot.launcher.LauncherViewModel
 import com.monodot.launcher.data.HomeItem
-import com.monodot.launcher.data.HomeLayout
 import com.monodot.launcher.data.Placed
 import com.monodot.launcher.data.WidgetType
 import com.monodot.launcher.system.startSafely
 import com.monodot.launcher.ui.widgets.BuiltinWidget
 import com.monodot.launcher.ui.widgets.WidgetFrame
 import com.monodot.launcher.widgets.MonoWidgetView
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** Swallows touches on an item while another item is being moved; a tap ends moving. */
+private fun Modifier.blockTouches(enabled: Boolean, onTap: () -> Unit): Modifier =
+    if (!enabled) this else this.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            down.consume()
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+                if (ev.changes.none { it.pressed }) break
+            }
+            onTap()
+        }
+    }
+
 /**
- * The home screen: one grid where apps (1×1) and widgets (any size) sit together,
- * packed from the top and pushed to the bottom of the screen so they're easy to reach.
+ * The home screen: a free grid where apps (1×1) and widgets (any size) sit wherever you put them.
+ * Hold an item for its menu; "Move" lets you drag it and resize it from the corner.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     vm: LauncherViewModel,
     introKey: Int,
     nestedScroll: NestedScrollConnection,
+    movingId: Long?,
+    onMovingChange: (Long?) -> Unit,
     onOpenSearch: () -> Unit,
     onAddWidget: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenWallpapers: () -> Unit,
     onDoubleTap: () -> Unit,
     onEditWidget: (HomeItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val prefs = vm.prefs
+    val p = LocalPalette.current
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val appsByKey = vm.appsByKey
     val enter = remember { Animatable(1f) }
     LaunchedEffect(introKey) {
@@ -85,15 +135,49 @@ fun HomeScreen(
             enter.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
         }
     }
+    val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
+
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val maxWidth = this.maxWidth
+        val maxHeight = this.maxHeight
         val cols = prefs.homeColumns.coerceIn(3, 6)
         val hPad = 12.dp
         val cell = (maxWidth - hPad * 2) / cols
-        val visible = vm.layout.items.filter { !it.isApp || appsByKey.containsKey(it.appKey) }
-        val placed = remember(visible, cols) { HomeLayout.pack(visible, cols) }
-        val rows = placed.maxOfOrNull { it.row + it.h } ?: 0
+        val cellPx = with(density) { cell.toPx() }
+        val fitRows = floor(((maxHeight - topInset - bottomInset - 18.dp) / cell)).toInt().coerceAtLeast(1)
+
+        val items = vm.layout.items
+        LaunchedEffect(items, cols, fitRows) { vm.layout.ensurePlaced(cols, fitRows) }
+        val placed = remember(items, cols, appsByKey) {
+            items.filter { it.isPlaced && (!it.isApp || appsByKey.containsKey(it.appKey)) }
+                .map { Placed(it, it.col.coerceIn(0, cols - 1), it.row, it.w.coerceIn(1, cols - it.col.coerceIn(0, cols - 1)), it.h) }
+        }
+        val usedRows = items.filter { it.isPlaced }.maxOfOrNull { it.row + it.h } ?: 0
+        val gridRows = max(fitRows, usedRows)
+        val placedNow by rememberUpdatedState(placed)
+        val gridRowsNow by rememberUpdatedState(gridRows)
         var menuAt by remember { mutableStateOf<Offset?>(null) }
-        val screenH = maxHeight
+
+        // ---- moving state ----
+        val moving = placed.firstOrNull { it.item.id == movingId }
+        val drag = remember(movingId) { Animatable(Offset.Zero, Offset.VectorConverter) }
+        val grow = remember(movingId) { Animatable(Offset.Zero, Offset.VectorConverter) }
+        var dragging by remember(movingId) { mutableStateOf(false) }
+        var resizing by remember(movingId) { mutableStateOf(false) }
+        LaunchedEffect(movingId, moving == null) { if (movingId != null && moving == null) onMovingChange(null) }
+        val exitMove by rememberUpdatedState { onMovingChange(null) }
+
+        fun targetCell(m: Placed): Pair<Int, Int> {
+            val c = ((m.col * cellPx + drag.value.x) / cellPx).roundToInt().coerceIn(0, cols - m.w)
+            val r = ((m.row * cellPx + drag.value.y) / cellPx).roundToInt().coerceIn(0, max(gridRowsNow - m.h, 0))
+            return c to r
+        }
+        fun targetSize(m: Placed): Pair<Int, Int> {
+            val w = ((m.w * cellPx + grow.value.x) / cellPx).roundToInt().coerceIn(1, cols - m.col)
+            val h = ((m.h * cellPx + grow.value.y) / cellPx).roundToInt().coerceIn(1, 6)
+            return w to h
+        }
 
         Column(
             Modifier
@@ -104,9 +188,10 @@ fun HomeScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = screenH)
-                    .pointerInput(Unit) {
-                        detectTapGestures(
+                    .heightIn(min = maxHeight)
+                    .pointerInput(movingId != null) {
+                        if (movingId != null) detectTapGestures(onTap = { exitMove() })
+                        else detectTapGestures(
                             onDoubleTap = { onDoubleTap() },
                             onLongPress = { menuAt = it },
                         )
@@ -116,20 +201,170 @@ fun HomeScreen(
                     .padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                Box(Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * rows)) {
+                Box(Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)) {
+                    // Faint dots at the grid corners while moving, so the cells are easy to see.
+                    if (moving != null) {
+                        Canvas(Modifier.matchParentSize()) {
+                            val r = 1.6.dp.toPx()
+                            for (rr in 0..gridRows) for (cc in 0..cols) {
+                                drawCircle(p.fg3, r, Offset(cc * cellPx, rr * cellPx))
+                            }
+                        }
+                    }
                     placed.forEach { pl ->
                         key(pl.item.id) {
-                            PlacedItem(pl, cell, rows, enter.value, vm, onOpenSearch, onEditWidget)
+                            val isMoving = pl.item.id == movingId
+                            val shown = if (isMoving && resizing) {
+                                val (tw, th) = targetSize(pl); pl.copy(w = tw, h = th)
+                            } else pl
+                            PlacedItem(
+                                pl = shown,
+                                cell = cell,
+                                rows = gridRows,
+                                enter = enter.value,
+                                translate = if (isMoving) drag.value else Offset.Zero,
+                                lifted = isMoving && (dragging || resizing),
+                                locked = movingId != null,
+                                onUnlockTap = { exitMove() },
+                                vm = vm,
+                                onOpenSearch = onOpenSearch,
+                                onEditWidget = onEditWidget,
+                                onMove = { onMovingChange(pl.item.id) },
+                            )
+                        }
+                    }
+
+                    if (moving != null) {
+                        val m = moving
+                        val shape = RoundedCornerShape(24.dp)
+                        // Where the item will land.
+                        if (dragging || resizing) {
+                            val (tc, tr) = if (dragging) targetCell(m) else m.col to m.row
+                            val (tw, th) = if (resizing) targetSize(m) else m.w to m.h
+                            val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols)
+                            Box(
+                                Modifier
+                                    .offset { IntOffset((tc * cellPx).roundToInt(), (tr * cellPx).roundToInt()) }
+                                    .size(cell * tw, cell * th)
+                                    .padding(3.dp)
+                                    .clip(shape)
+                                    .background(if (ok) p.fg.copy(alpha = 0.10f) else p.accent.copy(alpha = 0.18f))
+                                    .border(1.5.dp, if (ok) p.fg2 else p.accent, shape),
+                            )
+                        }
+                        // The frame you drag.
+                        val growDp = with(density) { androidx.compose.ui.unit.DpOffset(grow.value.x.toDp(), grow.value.y.toDp()) }
+                        Box(
+                            Modifier
+                                .offset {
+                                    IntOffset((m.col * cellPx + drag.value.x).roundToInt(), (m.row * cellPx + drag.value.y).roundToInt())
+                                }
+                                .size(
+                                    (cell * m.w + growDp.x).coerceAtLeast(cell * 0.6f),
+                                    (cell * m.h + growDp.y).coerceAtLeast(cell * 0.6f),
+                                )
+                                .padding(2.dp)
+                                .border(2.dp, p.accent, shape)
+                                .pointerInput(m.item.id) {
+                                    detectDragGestures(
+                                        onDragStart = { dragging = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                        onDragEnd = {
+                                            val cur = placedNow.firstOrNull { it.item.id == m.item.id } ?: m
+                                            val (tc, tr) = targetCell(cur)
+                                            dragging = false
+                                            scope.launch {
+                                                if (vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
+                                                    val delta = Offset((tc - cur.col) * cellPx, (tr - cur.row) * cellPx)
+                                                    drag.snapTo(drag.value - delta)
+                                                }
+                                                drag.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow))
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            dragging = false
+                                            scope.launch { drag.animateTo(Offset.Zero) }
+                                        },
+                                    ) { change, amount ->
+                                        change.consume()
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + amount) }
+                                    }
+                                },
+                        ) {
+                            if (!m.item.isApp) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(4.dp)
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(p.accent)
+                                        .pointerInput(m.item.id) {
+                                            detectDragGestures(
+                                                onDragStart = { resizing = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                                onDragEnd = {
+                                                    val cur = placedNow.firstOrNull { it.item.id == m.item.id } ?: m
+                                                    val (tw, th) = targetSize(cur)
+                                                    resizing = false
+                                                    scope.launch {
+                                                        if (vm.layout.tryResize(cur.item.id, tw, th, cols)) {
+                                                            grow.snapTo(grow.value - Offset((tw - cur.w) * cellPx, (th - cur.h) * cellPx))
+                                                        }
+                                                        grow.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow))
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    resizing = false
+                                                    scope.launch { grow.animateTo(Offset.Zero) }
+                                                },
+                                            ) { change, amount ->
+                                                change.consume()
+                                                scope.launch(start = CoroutineStart.UNDISPATCHED) { grow.snapTo(grow.value + amount) }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Canvas(Modifier.size(12.dp)) {
+                                        val r = 1.5.dp.toPx()
+                                        val s = size.width
+                                        // Three dots along the corner, like a grip.
+                                        drawCircle(p.onAccent, r, Offset(s, s))
+                                        drawCircle(p.onAccent, r, Offset(s * 0.5f, s))
+                                        drawCircle(p.onAccent, r, Offset(s, s * 0.5f))
+                                        drawCircle(p.onAccent, r, Offset(0f, s))
+                                        drawCircle(p.onAccent, r, Offset(s, 0f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 if (placed.isEmpty() && vm.loaded) {
                     Text(
                         "Long-press to add widgets",
-                        color = LocalPalette.current.fg3, fontSize = 14.sp,
+                        color = p.fg3, fontSize = 14.sp,
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(24.dp),
                     )
                 }
+            }
+        }
+
+        // A bar at the top while moving.
+        AnimatedVisibility(movingId != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+            Row(
+                Modifier
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(p.cardHigh)
+                    .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (moving?.item?.isApp == true) "Drag to move" else "Drag to move, corner to resize",
+                    color = p.fg, fontSize = 14.sp,
+                )
+                Spacer(Modifier.width(12.dp))
+                PillButton("Done") { exitMove() }
             }
         }
 
@@ -139,7 +374,8 @@ fun HomeScreen(
             Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
                 MonoMenu(true, { menuAt = null }) {
                     MenuItem("Add widget") { menuAt = null; onAddWidget() }
-                    MenuItem("Wallpaper") {
+                    MenuItem("Monodot wallpapers") { menuAt = null; onOpenWallpapers() }
+                    MenuItem("Phone wallpapers") {
                         menuAt = null
                         context.startSafely(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
                     }
@@ -156,28 +392,36 @@ private fun PlacedItem(
     cell: Dp,
     rows: Int,
     enter: Float,
+    translate: Offset,
+    lifted: Boolean,
+    locked: Boolean,
+    onUnlockTap: () -> Unit,
     vm: LauncherViewModel,
     onOpenSearch: () -> Unit,
     onEditWidget: (HomeItem) -> Unit,
+    onMove: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val target = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
-    val offset by animateIntOffsetAsState(target, spring(0.8f, Spring.StiffnessMediumLow), label = "pos")
+    val offset = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
     // Rows nearer the bottom appear first when the home screen comes back.
-    val delay = if (rows <= 1) 0f else (rows - 1 - pl.row).toFloat() / rows * 0.35f
+    val delay = if (rows <= 1) 0f else (rows - 1 - pl.row).coerceIn(0, rows - 1).toFloat() / rows * 0.35f
     val local = ((enter - delay) / (1f - delay)).coerceIn(0f, 1f)
     val gap = 6.dp
     val item = pl.item
+    var menu by remember { mutableStateOf(false) }
     Box(
         Modifier
             .offset { offset }
             .size(cell * pl.w, cell * pl.h)
             .graphicsLayer {
                 alpha = local
-                val s = 0.9f + 0.1f * local
+                val s = (0.9f + 0.1f * local) * (if (lifted) 1.04f else 1f)
                 scaleX = s; scaleY = s
-                translationY = (1f - local) * 24.dp.toPx()
+                translationX = translate.x
+                translationY = translate.y + (1f - local) * 24.dp.toPx()
+                shadowElevation = if (lifted) 12.dp.toPx() else 0f
             }
+            .blockTouches(locked, onUnlockTap)
             .padding(gap),
         contentAlignment = Alignment.Center,
     ) {
@@ -191,22 +435,30 @@ private fun PlacedItem(
                 showLabel = labels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
                 onOpen = { v, r -> vm.launch(app, v, r) },
             ) { close ->
-                MenuItem("Remove from home") { close(); vm.removeHomeItem(item.id) }
-                MenuItem("Move earlier") { close(); vm.layout.move(item.id, -1) }
-                MenuItem("Move later") { close(); vm.layout.move(item.id, 1) }
+                MenuItem("Move") { close(); onMove() }
                 MenuItem("App info") { close(); vm.openAppInfo(app) }
+                MenuItem("Remove from home") { close(); vm.removeHomeItem(item.id) }
                 if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
             }
-        } else if (item.widget == WidgetType.ANDROID) {
-            AndroidWidget(item, vm, cell * pl.w - gap * 2, cell * pl.h - gap * 2) { onEditWidget(item) }
         } else {
-            BuiltinWidget(
-                item, pl.w, pl.h, vm,
-                onLongPress = { onEditWidget(item) },
-                onOpenOptions = { onEditWidget(item) },
-                onOpenSearch = onOpenSearch,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (item.widget == WidgetType.ANDROID) {
+                AndroidWidget(item, vm, cell * pl.w - gap * 2, cell * pl.h - gap * 2) { menu = true }
+            } else {
+                BuiltinWidget(
+                    item, pl.w, pl.h, vm,
+                    onLongPress = { menu = true },
+                    onOpenOptions = { onEditWidget(item) },
+                    onOpenSearch = onOpenSearch,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(Modifier.align(Alignment.TopStart)) {
+                MonoMenu(menu, { menu = false }) {
+                    MenuItem("Move") { menu = false; onMove() }
+                    MenuItem("Edit") { menu = false; onEditWidget(item) }
+                    MenuItem("Remove", danger = true) { menu = false; vm.removeHomeItem(item.id) }
+                }
+            }
         }
     }
 }
@@ -239,4 +491,3 @@ private fun AndroidWidget(item: HomeItem, vm: LauncherViewModel, width: Dp, heig
         modifier = Modifier.fillMaxSize(),
     )
 }
-

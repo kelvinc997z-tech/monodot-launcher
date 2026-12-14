@@ -64,7 +64,7 @@ val PICKER_TYPES = WidgetType.entries.filter { it != WidgetType.ANDROID }
 
 /** Settings for one widget on the home screen: size, shape and its own options. */
 @Composable
-fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onDismiss: () -> Unit) {
+fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Unit = {}, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     val live = vm.layout.items.firstOrNull { it.id == item.id } ?: run { onDismiss(); return }
     val type = live.widget ?: run { onDismiss(); return }
@@ -84,7 +84,7 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onDismiss: () -> 
             Text(type.label, color = p.fg, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             val sizes = (type.sizes + (live.w to live.h)).distinct()
             ChoiceRow("Size", sizes.map { it to "${it.first}×${it.second}" }, live.w to live.h) { (w, h) ->
-                vm.layout.update(live.id) { it.copy(w = w, h = h) }
+                vm.layout.resize(live.id, w, h, vm.prefs.homeColumns.coerceIn(3, 6))
             }
             if (type != WidgetType.ANDROID) {
                 ChoiceRow("Shape", WidgetShape.entries.map { it to it.label }, live.shape) { set("shape", it.name) }
@@ -134,10 +134,7 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onDismiss: () -> 
                 else -> Unit
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("Move earlier", Modifier.weight(1f), primary = false) { vm.layout.move(live.id, -1) }
-                PillButton("Move later", Modifier.weight(1f), primary = false) { vm.layout.move(live.id, 1) }
-            }
+            PillButton("Move or resize on home", Modifier.fillMaxWidth(), primary = false) { onMove() }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton("Remove", Modifier.weight(1f), primary = false) { vm.removeHomeItem(live.id); onDismiss() }
@@ -166,7 +163,7 @@ fun WidgetPicker(
         }
     }
     val cell = 64.dp
-    Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(p.bg.copy(alpha = vm.prefs.menuOpacity)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Add widget", color = p.fg, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             PillButton("Close", primary = false, onClick = onClose)

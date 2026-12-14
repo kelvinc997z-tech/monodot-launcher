@@ -38,7 +38,11 @@ data class HomeItem(
     val h: Int = 1,
     val appWidgetId: Int = -1,
     val options: Map<String, String> = emptyMap(),
+    /** Grid position; -1 means not placed yet. */
+    val col: Int = -1,
+    val row: Int = -1,
 ) {
+    val isPlaced get() = col >= 0 && row >= 0
     val isApp get() = appKey != null
     fun opt(key: String, def: String) = options[key] ?: def
     val shape: WidgetShape get() = runCatching { WidgetShape.valueOf(opt("shape", "AUTO")) }.getOrDefault(WidgetShape.AUTO)
@@ -50,6 +54,8 @@ data class HomeItem(
         put("w", w); put("h", h)
         if (appWidgetId != -1) put("awid", appWidgetId)
         if (options.isNotEmpty()) put("opts", JSONObject(options))
+        if (col >= 0) put("c", col)
+        if (row >= 0) put("r", row)
     }
 
     companion object {
@@ -62,12 +68,176 @@ data class HomeItem(
                 w = o.optInt("w", 1), h = o.optInt("h", 1),
                 appWidgetId = o.optInt("awid", -1),
                 options = opts,
+                col = o.optInt("c", -1), row = o.optInt("r", -1),
             )
         }.getOrNull()
     }
 }
 
-/** Where an item sits on the home grid after packing. */
+/** Where an item sits on the home grid. */
+data class Placed(val item: HomeItem, val col: Int, val row: Int, val w: Int, val h: Int)
+
+/** The ordered list of things on the home screen. */
+class HomeLayout(private val prefs: Prefs) {
+    var items: List<HomeItem> by mutableStateOf(load())
+        private set
+
+    val isInitialised: Boolean get() = prefs.sp.contains(KEY)
+
+    private fun load(): List<HomeItem> = runCatching {
+        val arr = JSONArray(prefs.sp.getString(KEY, "[]"))
+        (0 until arr.length()).mapNotNull { HomeItem.fromJson(arr.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    private fun save(list: List<HomeItem>) {
+        items = list
+        val arr = JSONArray().apply { list.forEach { put(it.toJson()) } }
+        prefs.sp.edit().putString(KEY, arr.toString()).apply()
+    }
+
+    private fun nextId() = (items.maxOfOrNull { it.id } ?: 0L) + 1L
+
+    fun setDefault(appKeys: List<String>) {
+        var id = 1L
+        val list = mutableListOf(
+            HomeItem(id++, widget = WidgetType.DIGITAL_CLOCK, w = 4, h = 2, options = mapOf("shape" to "NONE")),
+            HomeItem(id++, widget = WidgetType.DATE, w = 1, h = 1),
+            HomeItem(id++, widget = WidgetType.WEATHER, w = 1, h = 1),
+            HomeItem(id++, widget = WidgetType.TORCH, w = 2, h = 1),
+            HomeItem(id++, widget = WidgetType.AUTO_ROTATE, w = 2, h = 2),
+            HomeItem(id++, widget = WidgetType.BATTERY, w = 2, h = 1),
+        )
+        appKeys.take(4).forEach { list += HomeItem(id++, appKey = it) }
+        list += HomeItem(id++, widget = WidgetType.SEARCH, w = 4, h = 1)
+        save(list)
+    }
+
+    fun contains(appKey: String) = items.any { it.appKey == appKey }
+
+    fun addApp(appKey: String) {
+        if (!contains(appKey)) save(items + HomeItem(nextId(), appKey = appKey))
+    }
+
+    fun addWidget(type: WidgetType, w: Int, h: Int, appWidgetId: Int = -1, options: Map<String, String> = emptyMap()) {
+        save(items + HomeItem(nextId(), widget = type, w = w, h = h, appWidgetId = appWidgetId, options = options))
+    }
+
+    fun remove(id: Long) = save(items.filterNot { it.id == id })
+
+    fun removeApp(appKey: String) = save(items.filterNot { it.appKey == appKey })
+
+    fun update(id: Long, transform: (HomeItem) -> HomeItem) = save(items.map { if (it.id == id) transform(it) else it })
+
+    fun setOption(id: Long, key: String, value: String) = update(id) { it.copy(options = it.options + (key to value)) }
+
+    /** Rows the screen shows; set by the home screen so new items land in view. */
+    var visibleRows: Int = 6
+
+    private fun cellsOf(list: List<HomeItem>, cols: Int, except: Long): HashSet<Long> {
+        val set = HashSet<Long>()
+        for (it in list) {
+            if (it.id == except || !it.isPlaced) continue
+            val w = it.w.coerceIn(1, cols)
+            for (r in it.row until it.row + it.h) for (c in it.col until it.col + w) set += key(c, r)
+        }
+        return set
+    }
+
+    private fun key(c: Int, r: Int) = r.toLong() * 1000L + c
+
+    private fun fits(cells: Set<Long>, c: Int, r: Int, w: Int, h: Int, cols: Int): Boolean {
+        if (c < 0 || r < 0 || c + w > cols) return false
+        for (rr in r until r + h) for (cc in c until c + w) if (key(cc, rr) in cells) return false
+        return true
+    }
+
+    /** A free spot for a [w]x[h] item, searched from the bottom of the visible grid upwards. */
+    private fun findSpot(cells: Set<Long>, w: Int, h: Int, cols: Int, rows: Int): Pair<Int, Int> {
+        for (r in (rows - h) downTo 0) for (c in 0..cols - w) if (fits(cells, c, r, w, h, cols)) return c to r
+        var r = rows
+        while (true) {
+            for (c in 0..cols - w) if (fits(cells, c, r, w, h, cols)) return c to r
+            r++
+        }
+    }
+
+    /** Gives every item a position. Old layouts without positions are packed and pushed to the bottom. */
+    fun ensurePlaced(cols: Int, rows: Int) {
+        visibleRows = rows
+        val list = items
+        if (list.isEmpty()) return
+        val needs = list.any { !it.isPlaced || it.col + it.w.coerceIn(1, cols) > cols || it.w > cols }
+        if (!needs) return
+        val out: List<HomeItem>
+        if (list.none { it.isPlaced }) {
+            val packed = pack(list, cols)
+            val used = packed.maxOfOrNull { it.row + it.h } ?: 0
+            val shift = (rows - used).coerceAtLeast(0)
+            out = packed.map { it.item.copy(col = it.col, row = it.row + shift, w = it.w) }
+        } else {
+            val result = list.toMutableList()
+            for (i in result.indices) {
+                val it = result[i]
+                val w = it.w.coerceIn(1, cols)
+                if (it.isPlaced && it.col + w <= cols) { result[i] = it.copy(w = w); continue }
+                val cells = cellsOf(result.filterIndexed { j, x -> j != i && (j < i || x.isPlaced && x.col + x.w <= cols) }, cols, it.id)
+                val (c, r) = findSpot(cells, w, it.h, cols, rows)
+                result[i] = it.copy(col = c, row = r, w = w)
+            }
+            out = result
+        }
+        save(out)
+    }
+
+    /** True if [id] could sit at [col],[row] with size [w]x[h]. */
+    fun canPlace(id: Long, col: Int, row: Int, w: Int, h: Int, cols: Int): Boolean =
+        fits(cellsOf(items, cols, id), col, row, w, h, cols)
+
+    fun moveTo(id: Long, col: Int, row: Int, cols: Int): Boolean {
+        val it = items.firstOrNull { x -> x.id == id } ?: return false
+        if (!canPlace(id, col, row, it.w, it.h, cols)) return false
+        update(id) { x -> x.copy(col = col, row = row) }
+        return true
+    }
+
+    /** Resizes in place if there's room, otherwise moves the item to a free spot. */
+    fun resize(id: Long, w: Int, h: Int, cols: Int): Boolean {
+        val it = items.firstOrNull { x -> x.id == id } ?: return false
+        val ww = w.coerceIn(1, cols)
+        if (canPlace(id, it.col.coerceAtLeast(0), it.row.coerceAtLeast(0), ww, h, cols) && it.isPlaced && it.col + ww <= cols) {
+            update(id) { x -> x.copy(w = ww, h = h) }
+            return true
+        }
+        val (c, r) = findSpot(cellsOf(items, cols, id), ww, h, cols, visibleRows)
+        update(id) { x -> x.copy(w = ww, h = h, col = c, row = r) }
+        return true
+    }
+
+    /** Resizes only if the new size fits where the item already is. */
+    fun tryResize(id: Long, w: Int, h: Int, cols: Int): Boolean {
+        val it = items.firstOrNull { x -> x.id == id } ?: return false
+        if (!canPlace(id, it.col, it.row, w, h, cols)) return false
+        update(id) { x -> x.copy(w = w, h = h) }
+        return true
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): HomeItem? = runCatching {
+            val opts = o.optJSONObject("opts")?.let { j -> j.keys().asSequence().associateWith { j.getString(it) } } ?: emptyMap()
+            HomeItem(
+                id = o.getLong("id"),
+                appKey = if (o.has("app")) o.getString("app") else null,
+                widget = if (o.has("widget")) WidgetType.valueOf(o.getString("widget")) else null,
+                w = o.optInt("w", 1), h = o.optInt("h", 1),
+                appWidgetId = o.optInt("awid", -1),
+                options = opts,
+                col = o.optInt("c", -1), row = o.optInt("r", -1),
+            )
+        }.getOrNull()
+    }
+}
+
+/** Where an item sits on the home grid. */
 data class Placed(val item: HomeItem, val col: Int, val row: Int, val w: Int, val h: Int)
 
 /** The ordered list of things on the home screen. */

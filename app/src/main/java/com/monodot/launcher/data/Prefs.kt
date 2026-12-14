@@ -45,6 +45,9 @@ class Prefs(context: Context) {
     var hideStatusBarOnHome by boolPref("hide_status_home", false)
     var hideMatchingStatusIcons by boolPref("hide_matching_icons", true)
     var timeFormat by enumPref("time_format", TimeFormat.SYSTEM)
+    /** How solid the app drawer and settings are (1 = solid). */
+    var menuOpacity by floatPref("menu_opacity", 0.9f)
+    var menuBlur by boolPref("menu_blur", true)
 
     // Home
     var homeColumns by intPref("home_cols", 4)

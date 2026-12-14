@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -90,6 +91,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
 
     val drawer = remember { Animatable(0f) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var settingsTab by remember { mutableStateOf<SettingsTab?>(null) }
+    var moving by remember { mutableStateOf<Long?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<HomeItem?>(null) }
     var introKey by remember { mutableIntStateOf(0) }
@@ -99,6 +102,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
 
     // ---- drawer motion ----
     fun openDrawer(focus: Boolean = false) {
+        moving = null
         if (focus) searchFocusKey++
         scope.launch { drawer.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f)) }
     }
@@ -293,12 +297,14 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         runCatching { vm.widgetHost.stopListening() }
         scope.launch { drawer.snapTo(0f) }
         editing = null
+        moving = null
         pickerOpen = false
     }
 
     LaunchedEffect(homePresses) {
         homePresses.collect {
             editing = null
+            moving = null
             pickerOpen = false
             settingsOpen = false
             if (drawer.value > 0f) closeDrawer()
@@ -308,7 +314,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     BackHandler(enabled = true) {
         when {
             editing != null -> editing = null
+            moving != null -> moving = null
             pickerOpen -> pickerOpen = false
+            settingsOpen && settingsTab != null -> settingsTab = null
             settingsOpen -> settingsOpen = false
             drawer.value > 0f -> closeDrawer()
         }
@@ -342,23 +350,30 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             vm = vm,
             introKey = introKey,
             nestedScroll = homeScroll,
+            movingId = moving,
+            onMovingChange = { moving = it },
             onOpenSearch = { openDrawer(focus = true) },
             onAddWidget = { pickerOpen = true },
-            onOpenSettings = { settingsOpen = true },
+            onOpenSettings = { settingsTab = null; settingsOpen = true },
+            onOpenWallpapers = { settingsTab = SettingsTab.WALLPAPER; settingsOpen = true },
             onDoubleTap = {
                 when (prefs.doubleTap) {
                     TapAction.LOCK -> LockService.lock(context)
-                    TapAction.SETTINGS -> settingsOpen = true
+                    TapAction.SETTINGS -> { settingsTab = null; settingsOpen = true }
                     TapAction.DRAWER -> openDrawer()
                     TapAction.NONE -> Unit
                 }
             },
             onEditWidget = { editing = it },
-            modifier = Modifier.graphicsLayer {
-                alpha = 1f - d * 0.85f
-                val s = 1f - 0.07f * d
-                scaleX = s; scaleY = s
-            },
+            modifier = Modifier
+                .then(if (prefs.menuBlur && (d > 0f || settingsOpen)) Modifier.blur((24 * (if (settingsOpen) 1f else d)).dp) else Modifier)
+                .graphicsLayer {
+                    val cover = if (settingsOpen) 1f else d
+                    // The more see-through the menus, the more the home screen fades so the wallpaper shows.
+                    alpha = 1f - cover * (0.55f + 0.45f * prefs.menuOpacity)
+                    val s = 1f - 0.07f * cover
+                    scaleX = s; scaleY = s
+                },
         )
 
         if (d > 0f) {
@@ -380,6 +395,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         AnimatedVisibility(settingsOpen, enter = slideInVertically { it / 6 } + fadeIn(), exit = slideOutVertically { it / 6 } + fadeOut()) {
             SettingsScreen(
                 vm = vm,
+                tab = settingsTab,
+                onTabChange = { settingsTab = it },
                 onClose = { settingsOpen = false },
                 onAddWidget = { pickerOpen = true },
                 onRequestDefault = { requestDefault() },
@@ -394,7 +411,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     vm.layout.addWidget(type, w, h)
                     pickerOpen = false
                     settingsOpen = false
-                    if (type == WidgetType.WEATHER && prefs.weatherCity.isBlank()) editing = vm.layout.items.lastOrNull()
+                    val added = vm.layout.items.lastOrNull()
+                    if (type == WidgetType.WEATHER && prefs.weatherCity.isBlank()) editing = added
+                    else moving = added?.id
                 },
                 onPickAndroid = { info ->
                     pickerOpen = false
@@ -409,6 +428,6 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             Onboarding(onSetDefault = { requestDefault() }, onLater = { prefs.onboardingDone = true })
         }
 
-        editing?.let { item -> WidgetOptionsDialog(item, vm) { editing = null } }
+        editing?.let { item -> WidgetOptionsDialog(item, vm, onMove = { moving = item.id; editing = null }) { editing = null } }
     }
 }

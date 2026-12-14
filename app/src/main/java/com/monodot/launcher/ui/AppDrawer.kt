@@ -168,7 +168,7 @@ fun AppDrawer(
     Column(
         modifier
             .fillMaxSize()
-            .background(p.bg.copy(alpha = if (p.isDark) 0.97f else 0.98f))
+            .background(p.bg.copy(alpha = vm.prefs.menuOpacity))
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),

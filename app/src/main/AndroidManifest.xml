@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Weather widget (Open-Meteo). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Auto-rotate widget; Android asks the user before this works. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Optional: hides single status bar icons on home. Only works after the user grants it over ADB. -->

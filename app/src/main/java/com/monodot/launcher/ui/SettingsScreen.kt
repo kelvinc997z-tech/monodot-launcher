@@ -19,12 +19,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import android.app.WallpaperManager
+import com.monodot.launcher.system.StockWallpaper
+import com.monodot.launcher.ui.widgets.Sprites
+import androidx.compose.foundation.layout.widthIn
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -62,7 +82,14 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -> Unit, onRequestDefault: () -> Unit) {
+fun SettingsScreen(
+    vm: LauncherViewModel,
+    tab: SettingsTab?,
+    onTabChange: (SettingsTab?) -> Unit,
+    onClose: () -> Unit,
+    onAddWidget: () -> Unit,
+    onRequestDefault: () -> Unit,
+) {
     val p = LocalPalette.current
     val prefs = vm.prefs
     val context = LocalContext.current
@@ -77,26 +104,34 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -
     val lockOn = remember(resumeTick) { LockService.isEnabled }
     val packs by produceState(emptyList<Pair<String, String>>()) { value = withContext(Dispatchers.IO) { IconPack.installed(context) } }
 
-    Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding()) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(tab) { listState.scrollToItem(0) }
+
+    Column(Modifier.fillMaxSize().background(p.bg.copy(alpha = prefs.menuOpacity)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            DotMatrixText("SETTINGS", dotPitch = 3.2.dp, color = p.fg, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.weight(1f))
+            if (tab != null) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(p.card).clickable { onTabChange(null) },
+                    contentAlignment = Alignment.Center,
+                ) { Text("‹", color = p.fg, fontSize = 24.sp) }
+                Spacer(Modifier.width(14.dp))
+            }
+            if (tab == null) {
+                DotMatrixText("SETTINGS", dotPitch = 3.2.dp, color = p.fg, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.weight(1f))
+            } else {
+                Text(tab.label, color = p.fg, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+            }
             PillButton("Done", primary = false, onClick = onClose)
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)) {
-            if (!isDefault) item {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.accent).clickable(onClick = onRequestDefault).padding(18.dp)
-                ) {
-                    Text("Set Monodot as your home app", color = p.onAccent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Needed for swipe up and the home button to come back here.", color = p.onAccent.copy(alpha = 0.8f), fontSize = 13.sp)
-                }
-            }
-
-            item { SectionTitle("Look") }
-            item { ChoiceRow("Theme", ThemeMode.entries.map { it to it.name.lowercase().replaceFirstChar(Char::titlecase) }, prefs.themeMode) { prefs.themeMode = it } }
+        CompositionLocalProvider(LocalSettingCards provides true) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            when (tab) {
+                null -> settingsMenu(vm, onTabChange)
+                SettingsTab.LOOK -> {
+                        item { ChoiceRow("Theme", ThemeMode.entries.map { it to it.name.lowercase().replaceFirstChar(Char::titlecase) }, prefs.themeMode) { prefs.themeMode = it } }
             item {
-                Column(Modifier.padding(vertical = 8.dp, horizontal = 4.dp)) {
+                SettingCard { Column {
                     Text("Accent", color = p.fg, fontSize = 16.sp)
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -109,17 +144,28 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -
                             )
                         }
                     }
-                }
+                } }
             }
             item { ChoiceRow("Dot shape", DotShape.entries.map { it to it.label }, prefs.dotShape) { prefs.dotShape = it } }
+            item { SectionTitle("Wallpaper on home") }
             item { SwitchRow("Show wallpaper", prefs.showWallpaper) { prefs.showWallpaper = it } }
             if (prefs.showWallpaper) item {
                 SliderRow("Dim wallpaper", prefs.wallpaperDim, 0f..0.9f, valueText = "${(prefs.wallpaperDim * 100).roundToInt()}%") { prefs.wallpaperDim = it }
             }
+            item { SectionTitle("Menus") }
+            item {
+                SliderRow("Menu transparency", 1f - prefs.menuOpacity, 0f..0.7f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
+                    prefs.menuOpacity = 1f - it
+                }
+            }
+            item { SwitchRow("Blur behind menus", prefs.menuBlur, "Frosts the home screen behind the drawer and settings (Android 12 and newer)") { prefs.menuBlur = it } }
+            item { SectionTitle("Widgets") }
             item { SwitchRow("Widget backgrounds", prefs.widgetCards, "Circles and pills behind widgets") { prefs.widgetCards = it } }
 
-            item { SectionTitle("Icons") }
-            item {
+                }
+                SettingsTab.WALLPAPER -> wallpaperItems(vm)
+                SettingsTab.ICONS -> {
+                        item {
                 val sample = vm.apps.filter { it.key !in prefs.hiddenApps }.take(5)
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.card).padding(vertical = 16.dp),
@@ -140,6 +186,7 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -
                 item { SwitchRow("Show unlit dots", prefs.iconUnlitDots, "Faint dots fill the empty grid") { prefs.iconUnlitDots = it } }
             }
             item { SliderRow("Icon size", prefs.iconScale, 0.7f..1.3f, valueText = "${(prefs.iconScale * 100).roundToInt()}%") { prefs.iconScale = it } }
+            item { SectionTitle("Icon packs") }
             item {
                 ChoiceRow(
                     "Icon pack",
@@ -165,13 +212,22 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -
             item { SliderRow("Label size", prefs.labelSize, 9f..16f, steps = 6, valueText = "${prefs.labelSize.roundToInt()}") { prefs.labelSize = it } }
             item { SwitchRow("Labels on home screen", prefs.homeLabels) { prefs.homeLabels = it } }
 
-            item { SectionTitle("Home screen") }
-            item { ChoiceRow("Grid columns", (3..6).map { it to "$it" }, prefs.homeColumns) { prefs.homeColumns = it } }
+                }
+                SettingsTab.HOME -> {
+                        item { ChoiceRow("Grid columns", (3..6).map { it to "$it" }, prefs.homeColumns) { prefs.homeColumns = it } }
+            item { SectionTitle("Widgets") }
             item { ActionRow("Add widget", "Clock, weather, torch, search bar and Android widgets") { onAddWidget() } }
             item { ActionRow("Reset home screen", "Puts back the starting widgets and apps") { vm.resetHome() } }
 
-            item { SectionTitle("App drawer") }
-            item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
+            item {
+                Text(
+                    "Hold an app or widget and choose Move to drag it anywhere. Widgets resize from the dot in their corner.",
+                    color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                )
+            }
+                }
+                SettingsTab.DRAWER -> {
+                        item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
             if (prefs.drawerLayout == DrawerLayout.GRID) item {
                 ChoiceRow("Columns", (3..6).map { it to "$it" }, prefs.drawerColumns) { prefs.drawerColumns = it }
             }
@@ -199,8 +255,9 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -
                 }
             }
 
-            item { SectionTitle("Gestures") }
-            item { ChoiceRow("Swipe up", SwipeAction.entries.map { it to it.label }, prefs.swipeUp) { prefs.swipeUp = it } }
+                }
+                SettingsTab.GESTURES -> {
+                        item { ChoiceRow("Swipe up", SwipeAction.entries.map { it to it.label }, prefs.swipeUp) { prefs.swipeUp = it } }
             item { ChoiceRow("Swipe down", SwipeAction.entries.map { it to it.label }, prefs.swipeDown) { prefs.swipeDown = it } }
             item {
                 ChoiceRow(
@@ -212,8 +269,9 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -
                 ActionRow("Open Accessibility settings") { context.startSafely(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             }
 
-            item { SectionTitle("Status bar") }
-            item {
+                }
+                SettingsTab.STATUS_BAR -> {
+                        item {
                 SwitchRow(
                     "Hide icons your widgets already show", prefs.hideMatchingStatusIcons,
                     "With a clock widget on home, the status bar clock hides there. Same for the battery widget.",
@@ -251,14 +309,194 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onAddWidget: () -
             }
             item { ChoiceRow("Clock format", TimeFormat.entries.map { it to it.label }, prefs.timeFormat) { prefs.timeFormat = it } }
 
-            item { SectionTitle("About") }
-            item {
+                }
+                SettingsTab.ABOUT -> {
+                        item {
                 ActionRow("Default home app", if (isDefault) "Monodot is your home app" else "Monodot isn't your home app yet") {
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.0", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+                }
+            }
             item { Spacer(Modifier.navigationBarsPadding().height(32.dp)) }
         }
+        }
+    }
+}
+
+enum class SettingsTab(val label: String, val sprite: List<String>) {
+    LOOK("Look", Sprites.PALETTE),
+    WALLPAPER("Wallpaper", Sprites.PICTURE),
+    ICONS("Icons and labels", Sprites.APPS),
+    HOME("Home screen", Sprites.HOME),
+    DRAWER("App drawer", Sprites.DRAWER),
+    GESTURES("Gestures", Sprites.SWIPE),
+    STATUS_BAR("Status bar", Sprites.STATUS),
+    ABOUT("About", Sprites.INFO),
+}
+
+/** The first settings page: categories in grouped cards, like a phone's settings app. */
+private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab) -> Unit) {
+    val groups = listOf(
+        listOf(SettingsTab.LOOK, SettingsTab.WALLPAPER),
+        listOf(SettingsTab.ICONS, SettingsTab.HOME, SettingsTab.DRAWER),
+        listOf(SettingsTab.GESTURES, SettingsTab.STATUS_BAR),
+        listOf(SettingsTab.ABOUT),
+    )
+    groups.forEachIndexed { gi, group ->
+        item(key = "group-$gi") {
+            val p = LocalPalette.current
+            Column(
+                Modifier
+                    .padding(vertical = 8.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(p.card.copy(alpha = (0.6f + 0.4f * vm.prefs.menuOpacity).coerceAtMost(1f)))
+                    .padding(vertical = 6.dp),
+            ) {
+                group.forEachIndexed { i, t ->
+                    MenuRow(t, summary(vm, t)) { open(t) }
+                    if (i < group.lastIndex) {
+                        Box(Modifier.padding(start = 76.dp, end = 18.dp).fillMaxWidth().height(1.dp).background(p.line))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean> {
+    val prefs = vm.prefs
+    return when (t) {
+        SettingsTab.LOOK -> "${prefs.themeMode.name.lowercase().replaceFirstChar(Char::titlecase)}, ${prefs.accent.label}" to false
+        SettingsTab.WALLPAPER -> (if (prefs.showWallpaper) "Shown" else "Hidden") to false
+        SettingsTab.ICONS -> prefs.iconStyle.label to false
+        SettingsTab.HOME -> "${prefs.homeColumns} columns" to false
+        SettingsTab.DRAWER -> prefs.drawerLayout.label to false
+        SettingsTab.GESTURES -> "Up: ${prefs.swipeUp.label}" to false
+        SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
+            (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
+        SettingsTab.ABOUT -> "2.1" to false
+    }
+}
+
+@Composable
+private fun MenuRow(t: SettingsTab, summary: Pair<String, Boolean>, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(p.cardHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            com.monodot.launcher.ui.widgets.DotSprite(t.sprite, p.fg, Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(t.label, color = p.fg, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Text(
+            summary.first, color = if (summary.second) p.accent else p.fg3, fontSize = 14.sp, maxLines = 1,
+            modifier = Modifier.padding(start = 8.dp).widthIn(max = 150.dp),
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("›", color = p.fg3, fontSize = 22.sp)
+    }
+}
+
+/** The Wallpaper tab: Monodot's own dot wallpapers, plus the phone's picker. */
+private fun LazyListScope.wallpaperItems(vm: LauncherViewModel) {
+    item { WallpaperGrid(vm) }
+}
+
+@Composable
+private fun WallpaperGrid(vm: LauncherViewModel) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = vm.prefs
+    val accent = prefs.accent.argb.toInt()
+    val previews by produceState<Map<StockWallpaper, ImageBitmap>>(emptyMap(), accent) {
+        val (sw, sh) = StockWallpaper.screenSize(context)
+        val w = 240
+        val h = (w * sh.toFloat() / sw).toInt()
+        val out = LinkedHashMap<StockWallpaper, ImageBitmap>()
+        for (wp in StockWallpaper.entries) {
+            out[wp] = withContext(Dispatchers.Default) { wp.render(w, h, accent).asImageBitmap() }
+            value = LinkedHashMap(out)
+        }
+    }
+    var choosing by remember { mutableStateOf<StockWallpaper?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val (sw, sh) = remember { StockWallpaper.screenSize(context) }
+
+    Column {
+        Text(
+            "Dot wallpapers made for Monodot. They use your accent colour, so change it in Look first if you like.",
+            color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+        )
+        StockWallpaper.entries.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { wp ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(sw.toFloat() / sh)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(p.card)
+                                .border(1.dp, p.line, RoundedCornerShape(16.dp))
+                                .clickable(enabled = !busy) { choosing = wp },
+                        ) {
+                            previews[wp]?.let {
+                                Image(it, wp.label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(wp.label, color = p.fg2, fontSize = 13.sp)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        ActionRow("Use a photo or another wallpaper", "Opens your phone's wallpaper picker") {
+            context.startSafely(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+        }
+        if (!prefs.showWallpaper) {
+            Text("Show wallpaper is off in Look, so the home screen hides it.", color = p.accent, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
+        }
+    }
+
+    val wp = choosing
+    if (wp != null) {
+        fun set(which: Int) {
+            choosing = null
+            busy = true
+            scope.launch {
+                val ok = withContext(Dispatchers.Default) { StockWallpaper.apply(context, wp, accent, which) }
+                busy = false
+                if (ok && !prefs.showWallpaper) prefs.showWallpaper = true
+                Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { choosing = null },
+            containerColor = p.cardHigh,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Set ${wp.label}", color = p.fg) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton("Home screen", Modifier.fillMaxWidth(), primary = false) { set(WallpaperManager.FLAG_SYSTEM) }
+                    PillButton("Lock screen", Modifier.fillMaxWidth(), primary = false) { set(WallpaperManager.FLAG_LOCK) }
+                    PillButton("Both", Modifier.fillMaxWidth()) { set(WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { PillButton("Cancel", primary = false) { choosing = null } },
+        )
     }
 }
