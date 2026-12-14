@@ -52,6 +52,21 @@ object BlurState {
     /** True while the phone's own window blur does the work, because our copy can't show the real picture. */
     var phoneBlur by mutableStateOf(false)
 
+    /** True while the phone's own blur is on behind the drawer. */
+    var usingSystemBlur by mutableStateOf(false)
+
+    /** The app that draws the wallpaper when it's another app's live wallpaper, which no app can read. */
+    fun liveWallpaperApp(context: Context): String? = runCatching {
+        val info = WallpaperManager.getInstance(context).wallpaperInfo ?: return null
+        if (info.packageName == context.packageName) return null
+        info.loadLabel(context.packageManager).toString()
+    }.getOrNull()
+
+    /** Can the phone blur what's behind a window itself? */
+    fun systemBlur(context: Context): Boolean = Build.VERSION.SDK_INT >= 31 && runCatching {
+        context.getSystemService(android.view.WindowManager::class.java).isCrossWindowBlurEnabled
+    }.getOrDefault(false)
+
     /** Whether our copy shows the real wallpaper, so it beats the phone's own blur. */
     val exact: Boolean get() = source == BlurSource.MONODOT || source == BlurSource.PHONE || source == BlurSource.PICKED
 
@@ -123,7 +138,8 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
         com.monodot.launcher.system.LiveDots.base(context, context.getSharedPreferences("monodot", Context.MODE_PRIVATE), sw / 3, sh / 3).first
     } else null
     val source = live ?: ownWallpaper(context, stock, sw, sh)
-        ?: phoneWallpaper(context)?.takeIf { looksLikeWallpaper(context, it) }?.also { kind = BlurSource.PHONE }
+        // Without access, newer Android hands out its default picture instead, so only ask once access is allowed.
+        ?: (if (WallpaperAccess.granted(context)) phoneWallpaper(context) else null)?.also { kind = BlurSource.PHONE }
         ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
         ?: colourBlend(context, w, h)?.also { kind = BlurSource.COLOURS }
         ?: return null

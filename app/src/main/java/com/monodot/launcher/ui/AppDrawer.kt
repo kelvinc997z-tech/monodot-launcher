@@ -200,7 +200,7 @@ fun AppDrawer(
             Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(p.fg3.copy(alpha = 0.5f)))
         }
         // The blur can't see the wallpaper picture yet: say so once, right where it shows, with the fix one tap away.
-        if (prefs.menuBlur && !prefs.blurHintDone && !BlurState.exact && !WallpaperAccess.granted(LocalContext.current)) {
+        if (prefs.menuBlur && !prefs.blurHintDone && !BlurState.exact && !BlurState.usingSystemBlur && !WallpaperAccess.granted(LocalContext.current) && BlurState.liveWallpaperApp(LocalContext.current) == null) {
             Row(
                 Modifier
                     .fillMaxWidth()

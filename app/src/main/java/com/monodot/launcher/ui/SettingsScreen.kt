@@ -332,7 +332,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.4", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.4.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -558,16 +558,23 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
         BlurSource.MONODOT -> "Blurring your Monodot wallpaper. It follows whatever wallpaper you set."
         BlurSource.PHONE -> "Blurring your wallpaper. It follows whatever wallpaper you set."
         BlurSource.PICKED -> "Blurring the picture you chose."
-        BlurSource.PREVIEW, BlurSource.COLOURS, BlurSource.NONE ->
-            if (!granted) "Allow access so the blur can use your wallpaper and follow it from now on. Until then it uses your wallpaper's colours."
-            else "Your phone won't share this wallpaper with apps, so the blur uses its colours. Choose the same picture to blur it exactly."
+        BlurSource.PREVIEW, BlurSource.COLOURS, BlurSource.NONE -> {
+            val liveApp = BlurState.liveWallpaperApp(context)
+            val why = if (liveApp != null) "Your wallpaper is a live wallpaper from $liveApp, and Android keeps those private from other apps." else null
+            when {
+                BlurState.usingSystemBlur -> listOfNotNull(why, "The blur uses your phone's own system blur, so it follows your wallpaper by itself.").joinToString(" ")
+                liveApp != null -> "$why Your phone's system blur is also switched off, so the blur can only use the wallpaper's colours. Choose the same picture to blur it exactly."
+                !granted -> "Allow access so the blur can use your wallpaper and follow it from now on. Until then it uses your wallpaper's colours."
+                else -> "Your phone won't share this wallpaper with apps, so the blur uses its colours. Choose the same picture to blur it exactly."
+            }
+        }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
         Text(note, color = p.fg3, fontSize = 13.sp)
-        if (source != BlurSource.MONODOT && source != BlurSource.PHONE) {
+        if (source != BlurSource.MONODOT && source != BlurSource.PHONE && !BlurState.usingSystemBlur) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!granted) PillButton("Allow access") { askAccess() }
+                if (!granted && BlurState.liveWallpaperApp(context) == null) PillButton("Allow access") { askAccess() }
                 PillButton(if (source == BlurSource.PICKED) "Change picture" else "Choose picture", primary = false) { pick.launch("image/*") }
             }
         }

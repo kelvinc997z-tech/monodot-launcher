@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlin.math.roundToInt
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -395,7 +397,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // ---- status bar ----
     val drawerShown by remember { derivedStateOf { drawer.value > 0.005f } }
     LaunchedEffect(drawerShown, prefs.menuBlur) {
-        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurAccessAsked && !WallpaperAccess.granted(context)) {
+        if (drawerShown && prefs.menuBlur && prefs.showWallpaper && !prefs.blurAccessAsked && !WallpaperAccess.granted(context) && !BlurState.usingSystemBlur && BlurState.liveWallpaperApp(context) == null) {
             kotlinx.coroutines.delay(450)
             if (!BlurState.exact) { prefs.blurAccessAsked = true; accessPrompt = true }
         }
@@ -429,7 +431,30 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             prefs, prefs.blurStrength, enabled = blurOn && prefs.showWallpaper && drawerReady,
             tintA = p.bg.toArgb(), tintB = (if (p.isDark) p.card else p.cardHigh).toArgb(),
         )
-        if (blurOn && prefs.showWallpaper && blurredWall != null) {
+        // When our copy can't show the real picture (say, another app's live wallpaper), the phone's own blur
+        // blurs whatever is behind the window instead, where the phone allows it.
+        var systemBlur by remember { mutableStateOf(BlurState.systemBlur(context)) }
+        if (Build.VERSION.SDK_INT >= 31) {
+            DisposableEffect(Unit) {
+                val wm = context.getSystemService(android.view.WindowManager::class.java)
+                val l = java.util.function.Consumer<Boolean> { systemBlur = it }
+                runCatching { wm.addCrossWindowBlurEnabledListener(context.mainExecutor, l) }
+                onDispose { runCatching { wm.removeCrossWindowBlurEnabledListener(l) } }
+            }
+        }
+        val useSystemBlur = blurOn && prefs.showWallpaper && systemBlur && !BlurState.exact
+        SideEffect { BlurState.usingSystemBlur = useSystemBlur }
+        LaunchedEffect(useSystemBlur, blurPx) {
+            val window = activity?.window ?: return@LaunchedEffect
+            if (Build.VERSION.SDK_INT < 31) return@LaunchedEffect
+            if (!useSystemBlur) { runCatching { window.setBackgroundBlurRadius(0) }; return@LaunchedEffect }
+            var last = -1
+            snapshotFlow { drawer.value }.collect { d ->
+                val r = (blurPx * d.coerceIn(0f, 1f)).roundToInt()
+                if (r != last) { last = r; runCatching { window.setBackgroundBlurRadius(r) } }
+            }
+        }
+        if (blurOn && prefs.showWallpaper && blurredWall != null && !useSystemBlur) {
             Image(
                 blurredWall, null,
                 Modifier.fillMaxSize().graphicsLayer { alpha = drawer.value },
