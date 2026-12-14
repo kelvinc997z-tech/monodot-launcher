@@ -101,9 +101,13 @@ fun AppIcon(app: AppEntry, style: IconStyle, shape: IconShape, size: Dp, modifie
 fun AppLabel(text: String, font: LabelFont, sizeSp: Float, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Center) {
     val p = LocalPalette.current
     if (font == LabelFont.DOTS) {
-        val clean = remember(text) { DotFont.sanitize(text).let { if (it.any(DotFont::isWide)) DotFont.fit(it, 52) else it.take(9) } }
+        val pitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f)
+        val wide = remember(text) { text.any(DotFont::isWide) }
+        // CJK uses a finer, taller grid so each character keeps its strokes; about 1.7x the height of capitals.
+        val dot = if (wide) pitch * 0.72f else pitch
+        val clean = remember(text) { DotFont.sanitize(text).let { if (wide) DotFont.fit(it, 82) else it.take(9) } }
         Box(modifier, contentAlignment = Alignment.Center) {
-            DotMatrixText(clean, dotPitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f).dp, color = p.fg)
+            DotMatrixText(clean, dotPitch = dot.dp, color = p.fg)
         }
     } else {
         Text(

@@ -406,8 +406,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     val cover = drawer.value
                     // Blur grows with the drawer, on the GPU, without rebuilding the screen.
                     renderEffect = if (blurOn && cover > 0.02f) BlurEffect(blurPx * cover, blurPx * cover, TileMode.Decal) else null
-                    // The more see-through the drawer, the more the home screen fades so the wallpaper shows.
-                    alpha = 1f - cover * (0.55f + 0.45f * prefs.menuOpacity)
+                    // With blur, the home screen stays faintly behind the drawer as frosted glass.
+                    // Without it, it fades out fully so only the wallpaper shows through.
+                    alpha = 1f - cover * (if (blurOn) 0.55f + 0.45f * prefs.menuOpacity else 1f)
                     val s = 1f - 0.06f * cover
                     scaleX = s; scaleY = s
                 },

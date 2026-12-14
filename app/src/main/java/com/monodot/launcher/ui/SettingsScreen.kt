@@ -230,7 +230,7 @@ fun SettingsScreen(
                 SettingsTab.DRAWER -> {
                         item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
             item {
-                SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..0.7f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
+                SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..1f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
                     prefs.menuOpacity = 1f - it
                 }
             }
@@ -325,7 +325,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.1.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.1.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
