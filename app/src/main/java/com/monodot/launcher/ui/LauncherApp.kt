@@ -377,7 +377,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         if (!homeShowing || !prefs.hideMatchingStatusIcons || iconsToHide.isEmpty() || !iconView.hasWindowFocus() ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            StatusIcons.restore(context, prefs)
+            // Only the clock needs to come back for a moment to make the row lay out again,
+            // so the battery and anything else stays hidden the whole time.
+            if ("clock" in iconsToHide && iconsToHide.size > 1) StatusIcons.hide(context, prefs, iconsToHide - "clock")
+            else StatusIcons.restore(context, prefs)
             Thread.sleep(40)
             StatusIcons.hide(context, prefs, iconsToHide)
         }
