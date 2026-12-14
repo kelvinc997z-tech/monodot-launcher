@@ -122,9 +122,9 @@ private fun build(context: Context, stock: String, picked: String, strength: Flo
         com.monodot.launcher.system.LiveDots.base(context, context.getSharedPreferences("monodot", Context.MODE_PRIVATE), sw / 3, sh / 3).first
     } else null
     val source = live ?: ownWallpaper(context, stock, sw, sh)
-        ?: phoneWallpaper(context)?.also { kind = BlurSource.PHONE }
         ?: pickedPicture(context, picked)?.also { kind = BlurSource.PICKED }
-        ?: livePreview(context)?.also { kind = BlurSource.PREVIEW }
+        ?: phoneWallpaper(context)?.takeIf { looksLikeWallpaper(context, it) }?.also { kind = BlurSource.PHONE }
+        ?: livePreview(context)?.takeIf { looksLikeWallpaper(context, it) }?.also { kind = BlurSource.PREVIEW }
         ?: colourBlend(context, w, h)?.also { kind = BlurSource.COLOURS }
         ?: return null
     val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -181,6 +181,26 @@ private fun phoneWallpaper(context: Context): Bitmap? = runCatching {
     d.draw(Canvas(bmp))
     bmp
 }.getOrNull()
+
+/**
+ * Some phones hand apps their default wallpaper instead of the real one. The wallpaper's colours are always
+ * the real ones, so a picture whose main colours don't match them is not the wallpaper on screen.
+ */
+private fun looksLikeWallpaper(context: Context, bmp: Bitmap): Boolean {
+    if (Build.VERSION.SDK_INT < 27) return true
+    val real = runCatching { WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull() ?: return true
+    val mine = runCatching { android.app.WallpaperColors.fromBitmap(bmp) }.getOrNull() ?: return true
+    fun list(c: android.app.WallpaperColors) = listOfNotNull(c.primaryColor, c.secondaryColor, c.tertiaryColor).map { it.toArgb() }
+    val r = list(real)
+    val m = list(mine)
+    fun near(a: Int, b: Int): Boolean {
+        val dr = ((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)
+        val dg = ((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)
+        val db = (a and 0xFF) - (b and 0xFF)
+        return dr * dr + dg * dg + db * db < 95 * 95
+    }
+    return m.any { near(r.first(), it) } || r.any { near(m.first(), it) }
+}
 
 /** The preview picture of another app's live wallpaper, which any app may read. */
 private fun livePreview(context: Context): Bitmap? = runCatching {

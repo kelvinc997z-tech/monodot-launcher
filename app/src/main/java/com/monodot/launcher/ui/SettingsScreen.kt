@@ -332,7 +332,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.3.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.3.3", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -558,7 +558,7 @@ private fun BlurPictureRow(vm: LauncherViewModel) {
         BlurSource.PICKED -> "Blurring the picture you chose."
         BlurSource.PREVIEW -> "Blurring your live wallpaper's preview. For the exact picture, choose it from your gallery."
         BlurSource.COLOURS, BlurSource.NONE ->
-            "Your phone keeps the wallpaper picture private, so for now the blur uses its colours. Tap Allow access and switch Monodot on, or choose the same picture from your gallery."
+            "Your phone won't share the wallpaper picture, so for now the blur uses its colours. Choose the same picture from your gallery for the real thing, or tap Allow access and switch Monodot on."
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
         Text(note, color = p.fg3, fontSize = 13.sp)
