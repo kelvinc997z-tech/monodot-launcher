@@ -30,6 +30,9 @@ class LockService : AccessibilityService() {
 
         val isEnabled: Boolean get() = on.value && instance != null
 
+        /** True while Android still has the service running, read without touching the screen's state. */
+        val isConnected: Boolean get() = instance != null
+
         /** True when a picture of the home screen can be taken for the drawer blur. */
         val canCapture: Boolean get() = on.value && instance != null && Build.VERSION.SDK_INT >= 30
 

@@ -171,8 +171,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         // The blur goes fully off before the app starts too.
         com.monodot.launcher.ui.BlurState.beforeLaunch()
         // Accessibility goes off before the app starts, so it never sees it on; give Android a moment to let go of it.
-        if (com.monodot.launcher.system.AccessPause.pause(context, prefs)) {
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ open(app, view, bounds) }, 300)
+        val paused = com.monodot.launcher.system.AccessPause.pause(context, prefs)
+        if (paused || (prefs.accessPause && com.monodot.launcher.system.LockService.isConnected)) {
+            // Wait until Android has really let go of the service, not a fixed guess, then a little more.
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            val start = android.os.SystemClock.uptimeMillis()
+            val check = object : Runnable {
+                override fun run() {
+                    val waited = android.os.SystemClock.uptimeMillis() - start
+                    if (com.monodot.launcher.system.LockService.isConnected && waited < 2000) handler.postDelayed(this, 40)
+                    else handler.postDelayed({ open(app, view, bounds) }, 150)
+                }
+            }
+            handler.post(check)
             return
         }
         open(app, view, bounds)
