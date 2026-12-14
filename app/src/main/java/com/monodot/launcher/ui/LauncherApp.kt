@@ -382,8 +382,17 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     var focusLost by remember { mutableIntStateOf(0) }
     // True while the clock is back on for a redraw and waits to be hidden again.
     var clockBack by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val latestIcons by androidx.compose.runtime.rememberUpdatedState(iconsToHide)
     DisposableEffect(iconView) {
-        val l = android.view.ViewTreeObserver.OnWindowFocusChangeListener { has -> if (has) focusBack++ else focusLost++ }
+        val l = android.view.ViewTreeObserver.OnWindowFocusChangeListener { has ->
+            if (has && clockBack && homeShowing && prefs.hideMatchingStatusIcons && latestIcons.isNotEmpty()) {
+                // Hide again the moment the shade hands the screen back, without waiting for the next frame.
+                clockBack = false
+                val hide = latestIcons
+                kotlin.concurrent.thread { StatusIcons.hide(context, prefs, hide) }
+            }
+            if (has) focusBack++ else focusLost++
+        }
         iconView.viewTreeObserver.addOnWindowFocusChangeListener(l)
         onDispose { runCatching { iconView.viewTreeObserver.removeOnWindowFocusChangeListener(l) } }
     }
@@ -523,8 +532,13 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             }
         }
     }
-    LaunchedEffect(drawerShown, settingsOpen, pickerOpen) {
-        val home = !drawerShown && !settingsOpen && !pickerOpen
+    // Icons come back as soon as the drawer starts to open, and hide again early on its way down,
+    // not only once it has fully closed.
+    val drawerForIcons by remember {
+        derivedStateOf { if (drawer.isRunning && drawer.targetValue == 0f) drawer.value > 0.4f else drawer.value > 0.005f }
+    }
+    LaunchedEffect(drawerForIcons, settingsOpen, pickerOpen) {
+        val home = !drawerForIcons && !settingsOpen && !pickerOpen
         if (home == homeShowing) return@LaunchedEffect
         homeShowing = home
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {

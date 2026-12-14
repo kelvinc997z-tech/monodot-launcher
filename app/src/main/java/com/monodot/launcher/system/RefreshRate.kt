@@ -49,8 +49,10 @@ object RefreshRate {
             else same.minByOrNull { abs(it.refreshRate - hz) }
             val id = pick?.modeId ?: 0
             val lp = window.attributes
-            if (lp.preferredDisplayModeId == id) return
+            val rate = pick?.refreshRate ?: 0f
+            if (lp.preferredDisplayModeId == id && lp.preferredRefreshRate == rate) return
             lp.preferredDisplayModeId = id
+            lp.preferredRefreshRate = rate
             window.attributes = lp
         }
     }
