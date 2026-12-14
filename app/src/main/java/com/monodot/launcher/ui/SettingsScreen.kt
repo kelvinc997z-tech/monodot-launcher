@@ -483,18 +483,33 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
     }
     var choosing by remember { mutableStateOf<StockWallpaper?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // A photo picked to animate, waiting for the choice of home screen, lock screen or both.
+    var photoFor by remember { mutableStateOf<String?>(null) }
+    val lockNote = "Set on the lock screen. Android only animates the home screen, so the lock screen shows it still."
+    fun applyLive(which: Int, save: () -> Unit, lockStill: () -> android.graphics.Bitmap?) {
+        val wm = WallpaperManager.getInstance(context)
+        scope.launch {
+            if (which == WallpaperManager.FLAG_LOCK) {
+                val ok = withContext(Dispatchers.Default) {
+                    runCatching { lockStill()?.let { wm.setBitmap(it, null, true, WallpaperManager.FLAG_LOCK) } != null }.getOrDefault(false)
+                }
+                Toast.makeText(context, if (ok) lockNote else "Couldn't set the wallpaper", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            withContext(Dispatchers.Default) {
+                if (which and WallpaperManager.FLAG_LOCK != 0) LiveDots.shareLock(context) else LiveDots.keepLock(context, prefs.sp)
+            }
+            save()
+            if (!prefs.showWallpaper) prefs.showWallpaper = true
+            if (LiveDots.isActive(context)) Toast.makeText(context, "Animated wallpaper updated", Toast.LENGTH_SHORT).show()
+            else if (!LiveDots.openSetter(context)) Toast.makeText(context, "This phone doesn't offer animated wallpapers", Toast.LENGTH_SHORT).show()
+        }
+    }
     val pickLive = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             val path = withContext(Dispatchers.IO) { LiveDots.importPicture(context, uri) }
             if (path == null) { Toast.makeText(context, "Couldn't open that picture", Toast.LENGTH_SHORT).show(); return@launch }
-            prefs.sp.edit()
-                .putString(LiveDots.PREF_BASE, "picture")
-                .putString(LiveDots.PREF_PICTURE, path)
-                .putInt(LiveDots.PREF_ACCENT, accent)
-                .apply()
-            if (!prefs.showWallpaper) prefs.showWallpaper = true
-            if (LiveDots.isActive(context)) Toast.makeText(context, "Animated wallpaper updated", Toast.LENGTH_SHORT).show()
-            else LiveDots.openSetter(context)
+            photoFor = path
         }
     }
     val (sw, sh) = remember { StockWallpaper.screenSize(context) }
@@ -553,18 +568,44 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
                 if (ok && !prefs.showWallpaper) prefs.showWallpaper = true
                 Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
             }
-        }, onDismiss = { choosing = null }, onApplyLive = { wp ->
+        }, onDismiss = { choosing = null }, onApplyLive = { wp, which ->
             choosing = null
-            prefs.sp.edit()
-                .putString(LiveDots.PREF_BASE, "stock")
-                .putString(LiveDots.PREF_STOCK, wp.name)
-                .putInt(LiveDots.PREF_ACCENT, accent)
-                .putBoolean(LiveDots.PREF_MOTION, true)
-                .apply()
-            if (!prefs.showWallpaper) prefs.showWallpaper = true
-            if (LiveDots.isActive(context)) Toast.makeText(context, "Animated wallpaper updated", Toast.LENGTH_SHORT).show()
-            else if (!LiveDots.openSetter(context)) Toast.makeText(context, "This phone doesn't offer animated wallpapers", Toast.LENGTH_SHORT).show()
+            applyLive(which, save = {
+                prefs.sp.edit()
+                    .putString(LiveDots.PREF_BASE, "stock")
+                    .putString(LiveDots.PREF_STOCK, wp.name)
+                    .putInt(LiveDots.PREF_ACCENT, accent)
+                    .putBoolean(LiveDots.PREF_MOTION, true)
+                    .apply()
+            }, lockStill = { wp.render(sw, sh, accent) })
         })
+    }
+    photoFor?.let { path ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { photoFor = null }) {
+            Column(
+                Modifier.clip(RoundedCornerShape(24.dp)).background(p.card).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Where should the photo go?", color = p.fg, fontSize = 17.sp)
+                Text("The home screen animates it. The lock screen shows it still.", color = p.fg2, fontSize = 13.sp)
+                listOf(
+                    "Home screen" to WallpaperManager.FLAG_SYSTEM,
+                    "Lock screen" to WallpaperManager.FLAG_LOCK,
+                    "Both" to (WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK),
+                ).forEach { (label, which) ->
+                    PillButton(label, Modifier.fillMaxWidth(), primary = label == "Both") {
+                        photoFor = null
+                        applyLive(which, save = {
+                            prefs.sp.edit()
+                                .putString(LiveDots.PREF_BASE, "picture")
+                                .putString(LiveDots.PREF_PICTURE, path)
+                                .putInt(LiveDots.PREF_ACCENT, accent)
+                                .apply()
+                        }, lockStill = { LiveDots.decodeCover(path, sw, sh) })
+                    }
+                }
+            }
+        }
     }
 }
 

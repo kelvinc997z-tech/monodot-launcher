@@ -137,6 +137,25 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
         fun isActive(context: Context): Boolean =
             runCatching { WallpaperManager.getInstance(context).wallpaperInfo?.packageName == context.packageName }.getOrDefault(false)
 
+        /** Keeps the lock screen on the picture it shows now, so the animated wallpaper goes on the home screen only. */
+        fun keepLock(context: Context, sp: SharedPreferences) = runCatching {
+            val wm = WallpaperManager.getInstance(context)
+            if (wm.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0) return@runCatching // the lock screen already has its own
+            val ours = isActive(context)
+            if (wm.wallpaperInfo != null && !ours) return@runCatching // another app's animated wallpaper can't be copied
+            val bmp = if (ours) {
+                val (w, h) = StockWallpaper.screenSize(context)
+                base(context, sp, w, h).first
+            } else (wm.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            if (bmp != null) wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_LOCK)
+        }
+
+        /** Lets the lock screen show the home screen's wallpaper again, so the animated one covers both. */
+        fun shareLock(context: Context) = runCatching {
+            val wm = WallpaperManager.getInstance(context)
+            if (wm.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0) wm.clear(WallpaperManager.FLAG_LOCK)
+        }
+
         /** Opens the phone's own screen for setting the live wallpaper, where you confirm it. */
         fun openSetter(context: Context): Boolean {
             val direct = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
@@ -158,7 +177,7 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
             return Triple(bmp, ink, if (wp.light) Color.rgb(236, 234, 229) else Color.rgb(6, 6, 6))
         }
 
-        private fun decodeCover(path: String, w: Int, h: Int): Bitmap? = runCatching {
+        fun decodeCover(path: String, w: Int, h: Int): Bitmap? = runCatching {
             if (!File(path).exists()) return null
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, o)

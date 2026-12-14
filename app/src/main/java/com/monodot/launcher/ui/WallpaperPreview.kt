@@ -87,7 +87,7 @@ fun WallpaperPreview(
     accent: Int,
     onApply: (StockWallpaper, Int) -> Unit,
     onDismiss: () -> Unit,
-    onApplyLive: (StockWallpaper) -> Unit = {},
+    onApplyLive: (StockWallpaper, Int) -> Unit = { _, _ -> },
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -277,8 +277,15 @@ fun WallpaperPreview(
                     Spacer(Modifier.size(8.dp))
                     MiniSwitch(animated)
                 }
-                if (animated) {
-                    PillButton("Set animated wallpaper", Modifier.fillMaxWidth()) { onApplyLive(all[pager.currentPage]) }
+                if (animated && choosing) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val wp = all[pager.currentPage]
+                        PillButton("Home", Modifier.weight(1f), primary = false) { onApplyLive(wp, WallpaperManager.FLAG_SYSTEM) }
+                        PillButton("Lock", Modifier.weight(1f), primary = false) { onApplyLive(wp, WallpaperManager.FLAG_LOCK) }
+                        PillButton("Both", Modifier.weight(1f)) { onApplyLive(wp, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK) }
+                    }
+                } else if (animated) {
+                    PillButton("Set animated wallpaper", Modifier.fillMaxWidth()) { choosing = true }
                 } else if (choosing) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val wp = all[pager.currentPage]
