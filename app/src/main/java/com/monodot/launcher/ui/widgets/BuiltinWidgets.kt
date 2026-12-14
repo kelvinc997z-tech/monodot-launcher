@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -143,7 +144,7 @@ fun WidgetFrame(
     val haptics = LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(0.55f, Spring.StiffnessMediumLow), label = "w")
+    val scale = animateFloatAsState(if (pressed) 0.94f else 1f, spring(0.6f, Spring.StiffnessMedium), label = "w")
     val base = widgetShape(item, w, h)
     val shape: Shape? = when {
         fill != null -> base ?: widgetShape(item.copy(options = item.options - "shape"), w, h)
@@ -157,7 +158,7 @@ fun WidgetFrame(
     } else WColors(p.fg, p.fg2, p.dotOff, p.accent)
     Box(
         modifier
-            .scale(scale)
+            .graphicsLayer { val k = scale.value; scaleX = k; scaleY = k }
             .then(if (shape != null) Modifier.clip(shape).background(bg) else Modifier)
             .combinedClickable(
                 interactionSource = source,

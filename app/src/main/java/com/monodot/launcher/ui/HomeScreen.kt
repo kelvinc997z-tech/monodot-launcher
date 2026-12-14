@@ -1,5 +1,6 @@
 package com.monodot.launcher.ui
 
+import androidx.compose.foundation.layout.windowInsetsPadding
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -33,12 +34,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +55,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -132,7 +133,7 @@ fun HomeScreen(
     LaunchedEffect(introKey) {
         if (introKey > 0) {
             enter.snapTo(0f)
-            enter.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            enter.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
         }
     }
     val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
@@ -179,6 +180,11 @@ fun HomeScreen(
             return w to h
         }
 
+        // Where a drop would land. These change only when the target cell changes, not on every pixel of the drag.
+        val movingNow by rememberUpdatedState(moving)
+        val dropCell by remember(movingId, cols, cellPx) { derivedStateOf { movingNow?.let { targetCell(it) } } }
+        val dropSize by remember(movingId, cols, cellPx) { derivedStateOf { movingNow?.let { targetSize(it) } } }
+
         Column(
             Modifier
                 .fillMaxSize()
@@ -196,8 +202,8 @@ fun HomeScreen(
                             onLongPress = { menuAt = it },
                         )
                     }
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                     .padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
@@ -215,14 +221,14 @@ fun HomeScreen(
                         key(pl.item.id) {
                             val isMoving = pl.item.id == movingId
                             val shown = if (isMoving && resizing) {
-                                val (tw, th) = targetSize(pl); pl.copy(w = tw, h = th)
+                                val (tw, th) = dropSize ?: (pl.w to pl.h); pl.copy(w = tw, h = th)
                             } else pl
                             PlacedItem(
                                 pl = shown,
                                 cell = cell,
                                 rows = gridRows,
-                                enter = enter.value,
-                                translate = if (isMoving) drag.value else Offset.Zero,
+                                enter = { enter.value },
+                                translate = if (isMoving) ({ drag.value }) else ({ Offset.Zero }),
                                 lifted = isMoving && (dragging || resizing),
                                 locked = movingId != null,
                                 onUnlockTap = { exitMove() },
@@ -239,8 +245,8 @@ fun HomeScreen(
                         val shape = RoundedCornerShape(24.dp)
                         // Where the item will land.
                         if (dragging || resizing) {
-                            val (tc, tr) = if (dragging) targetCell(m) else m.col to m.row
-                            val (tw, th) = if (resizing) targetSize(m) else m.w to m.h
+                            val (tc, tr) = if (dragging) (dropCell ?: (m.col to m.row)) else m.col to m.row
+                            val (tw, th) = if (resizing) (dropSize ?: (m.w to m.h)) else m.w to m.h
                             val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols)
                             Box(
                                 Modifier
@@ -253,16 +259,19 @@ fun HomeScreen(
                             )
                         }
                         // The frame you drag.
-                        val growDp = with(density) { androidx.compose.ui.unit.DpOffset(grow.value.x.toDp(), grow.value.y.toDp()) }
                         Box(
                             Modifier
                                 .offset {
                                     IntOffset((m.col * cellPx + drag.value.x).roundToInt(), (m.row * cellPx + drag.value.y).roundToInt())
                                 }
-                                .size(
-                                    (cell * m.w + growDp.x).coerceAtLeast(cell * 0.6f),
-                                    (cell * m.h + growDp.y).coerceAtLeast(cell * 0.6f),
-                                )
+                                // Size follows the finger in the layout pass only, with no rebuild.
+                                .layout { measurable, _ ->
+                                    val g = grow.value
+                                    val w = max(m.w * cellPx + g.x, cellPx * 0.6f).roundToInt()
+                                    val h = max(m.h * cellPx + g.y, cellPx * 0.6f).roundToInt()
+                                    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+                                    layout(w, h) { placeable.place(0, 0) }
+                                }
                                 .padding(2.dp)
                                 .border(2.dp, p.accent, shape)
                                 .pointerInput(m.item.id) {
@@ -352,7 +361,7 @@ fun HomeScreen(
         AnimatedVisibility(movingId != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             Row(
                 Modifier
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(p.cardHigh)
@@ -391,8 +400,8 @@ private fun PlacedItem(
     pl: Placed,
     cell: Dp,
     rows: Int,
-    enter: Float,
-    translate: Offset,
+    enter: () -> Float,
+    translate: () -> Offset,
     lifted: Boolean,
     locked: Boolean,
     onUnlockTap: () -> Unit,
@@ -404,8 +413,7 @@ private fun PlacedItem(
     val density = LocalDensity.current
     val offset = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
     // Rows nearer the bottom appear first when the home screen comes back.
-    val delay = if (rows <= 1) 0f else (rows - 1 - pl.row).coerceIn(0, rows - 1).toFloat() / rows * 0.35f
-    val local = ((enter - delay) / (1f - delay)).coerceIn(0f, 1f)
+    val delay = if (rows <= 1) 0f else (rows - 1 - pl.row).coerceIn(0, rows - 1).toFloat() / rows * 0.25f
     val gap = 6.dp
     val item = pl.item
     var menu by remember { mutableStateOf(false) }
@@ -413,12 +421,15 @@ private fun PlacedItem(
         Modifier
             .offset { offset }
             .size(cell * pl.w, cell * pl.h)
+            // Animated values are read only here, at draw time, so the screen never rebuilds per frame.
             .graphicsLayer {
+                val local = ((enter() - delay) / (1f - delay)).coerceIn(0f, 1f)
+                val t = translate()
                 alpha = local
                 val s = (0.9f + 0.1f * local) * (if (lifted) 1.04f else 1f)
                 scaleX = s; scaleY = s
-                translationX = translate.x
-                translationY = translate.y + (1f - local) * 24.dp.toPx()
+                translationX = t.x
+                translationY = t.y + (1f - local) * 24.dp.toPx()
                 shadowElevation = if (lifted) 12.dp.toPx() else 0f
             }
             .blockTouches(locked, onUnlockTap)

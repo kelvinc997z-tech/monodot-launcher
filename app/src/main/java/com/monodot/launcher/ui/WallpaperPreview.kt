@@ -1,0 +1,229 @@
+package com.monodot.launcher.ui
+
+import android.app.WallpaperManager
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.monodot.launcher.LauncherViewModel
+import com.monodot.launcher.system.StockWallpaper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+/** Small previews, kept for the session so the wallpaper page opens instantly the second time. */
+object WallpaperThumbs {
+    private val cache = HashMap<Pair<StockWallpaper, Int>, ImageBitmap>()
+    fun get(wp: StockWallpaper, accent: Int): ImageBitmap? = synchronized(cache) { cache[wp to accent] }
+    fun put(wp: StockWallpaper, accent: Int, img: ImageBitmap) = synchronized(cache) { cache[wp to accent] = img }
+}
+
+/**
+ * Full-screen preview of the stock wallpapers. Swipe sideways to look at the others, flip
+ * "Show home screen" to see your clock and icons on top, then set it for home, lock or both.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun WallpaperPreview(
+    vm: LauncherViewModel,
+    start: StockWallpaper,
+    accent: Int,
+    onApply: (StockWallpaper, Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val prefs = vm.prefs
+    val all = StockWallpaper.entries
+    val pager = rememberPagerState(initialPage = all.indexOf(start).coerceAtLeast(0)) { all.size }
+    var withHome by remember { mutableStateOf(true) }
+    var choosing by remember { mutableStateOf(false) }
+    // Full-size renders, made at half the screen resolution: sharp enough to judge and quick to draw.
+    val big = remember { mutableStateMapOf<StockWallpaper, ImageBitmap>() }
+    val (sw, sh) = remember { StockWallpaper.screenSize(context) }
+
+    LaunchedEffect(pager.currentPage) {
+        val page = pager.currentPage
+        for (i in listOf(page, page + 1, page - 1)) {
+            val wp = all.getOrNull(i) ?: continue
+            if (big[wp] == null) {
+                big[wp] = withContext(Dispatchers.Default) { wp.render(sw / 2, sh / 2, accent).asImageBitmap() }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                val wp = all[page]
+                val img = big[wp] ?: WallpaperThumbs.get(wp, accent)
+                if (img != null) {
+                    Image(img, wp.label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+            }
+
+            AnimatedVisibility(withHome, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
+                MockHome(vm)
+            }
+
+            // Top bar: back, name, home screen toggle.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape).background(p.cardHigh.copy(alpha = 0.85f)).clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) { Text("‹", color = p.fg, fontSize = 24.sp) }
+                Spacer(Modifier.size(12.dp))
+                Text(all[pager.currentPage].label, color = p.fg, fontSize = 16.sp, modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(p.cardHigh.copy(alpha = 0.85f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp))
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(p.cardHigh.copy(alpha = 0.85f))
+                        .clickable { withHome = !withHome }
+                        .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Home screen", color = p.fg, fontSize = 14.sp)
+                    Spacer(Modifier.size(8.dp))
+                    MiniSwitch(withHome)
+                }
+            }
+
+            // Bottom: page dots and the set button.
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!withHome) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(bottom = 14.dp)) {
+                        all.indices.forEach { i ->
+                            Box(
+                                Modifier.size(if (i == pager.currentPage) 7.dp else 5.dp).clip(CircleShape)
+                                    .background(if (i == pager.currentPage) p.fg else p.fg3),
+                            )
+                        }
+                    }
+                }
+                if (choosing) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val wp = all[pager.currentPage]
+                        PillButton("Home", Modifier.weight(1f), primary = false) { onApply(wp, WallpaperManager.FLAG_SYSTEM) }
+                        PillButton("Lock", Modifier.weight(1f), primary = false) { onApply(wp, WallpaperManager.FLAG_LOCK) }
+                        PillButton("Both", Modifier.weight(1f)) { onApply(wp, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK) }
+                    }
+                } else {
+                    PillButton("Set wallpaper", Modifier.fillMaxWidth()) { choosing = true }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniSwitch(on: Boolean) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.size(34.dp, 20.dp).clip(RoundedCornerShape(50)).background(if (on) p.fg else p.fg3.copy(alpha = 0.5f)),
+        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Box(Modifier.padding(3.dp).size(14.dp).clip(CircleShape).background(if (on) p.bg else p.fg))
+    }
+}
+
+/** A stand-in home screen: your dimming, a dot clock and a row of your own icons. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MockHome(vm: LauncherViewModel) {
+    val p = LocalPalette.current
+    val prefs = vm.prefs
+    val icons = remember(vm.layout.items, vm.appsByKey, vm.apps) {
+        val placed = vm.layout.items.filter { it.isApp }.mapNotNull { item -> item.appKey?.let { vm.appsByKey[it] } }
+        (placed + vm.apps).distinctBy { it.key }.take(4)
+    }
+    val now = remember { LocalTime.now() }
+    val time = now.format(DateTimeFormatter.ofPattern(if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm"))
+    val date = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM")).uppercase() }
+    val dim = if (p.isDark) Color.Black.copy(alpha = prefs.wallpaperDim) else Color.White.copy(alpha = prefs.wallpaperDim)
+    Box(Modifier.fillMaxSize().background(dim)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(top = 90.dp, bottom = 96.dp, start = 24.dp, end = 24.dp),
+        ) {
+            DotMatrixText(time, dotPitch = 7.dp, color = p.fg)
+            Spacer(Modifier.height(10.dp))
+            Text(date, color = p.fg2, fontSize = 14.sp, letterSpacing = 2.sp)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                icons.forEach { app -> AppIcon(app, prefs.iconStyle, prefs.iconShape, (54 * prefs.iconScale).dp) }
+            }
+            Spacer(Modifier.height(18.dp))
+            Box(
+                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(50)).background(p.card.copy(alpha = 0.9f)),
+                contentAlignment = Alignment.CenterStart,
+            ) { Text("Search", color = p.fg3, fontSize = 15.sp, modifier = Modifier.padding(start = 20.dp)) }
+        }
+    }
+}

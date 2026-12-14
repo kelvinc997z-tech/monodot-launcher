@@ -1,5 +1,11 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.monodot.launcher.ui
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.WindowInsets
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -14,10 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -107,7 +111,7 @@ fun SettingsScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(tab) { listState.scrollToItem(0) }
 
-    Column(Modifier.fillMaxSize().background(p.bg.copy(alpha = prefs.menuOpacity)).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(p.bg).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tab != null) {
                 Box(
@@ -152,13 +156,6 @@ fun SettingsScreen(
             if (prefs.showWallpaper) item {
                 SliderRow("Dim wallpaper", prefs.wallpaperDim, 0f..0.9f, valueText = "${(prefs.wallpaperDim * 100).roundToInt()}%") { prefs.wallpaperDim = it }
             }
-            item { SectionTitle("Menus") }
-            item {
-                SliderRow("Menu transparency", 1f - prefs.menuOpacity, 0f..0.7f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
-                    prefs.menuOpacity = 1f - it
-                }
-            }
-            item { SwitchRow("Blur behind menus", prefs.menuBlur, "Frosts the home screen behind the drawer and settings (Android 12 and newer)") { prefs.menuBlur = it } }
             item { SectionTitle("Widgets") }
             item { SwitchRow("Widget backgrounds", prefs.widgetCards, "Circles and pills behind widgets") { prefs.widgetCards = it } }
 
@@ -228,6 +225,14 @@ fun SettingsScreen(
                 }
                 SettingsTab.DRAWER -> {
                         item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
+            item {
+                SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..0.7f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
+                    prefs.menuOpacity = 1f - it
+                }
+            }
+            if (prefs.menuOpacity < 0.99f) item {
+                SwitchRow("Blur behind the drawer", prefs.menuBlur, "Frosts the home screen behind it (Android 12 and newer)") { prefs.menuBlur = it }
+            }
             if (prefs.drawerLayout == DrawerLayout.GRID) item {
                 ChoiceRow("Columns", (3..6).map { it to "$it" }, prefs.drawerColumns) { prefs.drawerColumns = it }
             }
@@ -316,10 +321,10 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.1.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
-            item { Spacer(Modifier.navigationBarsPadding().height(32.dp)) }
+            item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
         }
         }
     }
@@ -352,7 +357,7 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
                     .padding(vertical = 8.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(p.card.copy(alpha = (0.6f + 0.4f * vm.prefs.menuOpacity).coerceAtMost(1f)))
+                    .background(p.card)
                     .padding(vertical = 6.dp),
             ) {
                 group.forEachIndexed { i, t ->
@@ -424,8 +429,14 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
         val w = 240
         val h = (w * sh.toFloat() / sw).toInt()
         val out = LinkedHashMap<StockWallpaper, ImageBitmap>()
+        // Cached ones show at once; the rest are drawn in the background, a few at a time.
+        for (wp in StockWallpaper.entries) WallpaperThumbs.get(wp, accent)?.let { out[wp] = it }
+        value = LinkedHashMap(out)
         for (wp in StockWallpaper.entries) {
-            out[wp] = withContext(Dispatchers.Default) { wp.render(w, h, accent).asImageBitmap() }
+            if (out.containsKey(wp)) continue
+            val img = withContext(Dispatchers.Default) { wp.render(w, h, accent).asImageBitmap() }
+            WallpaperThumbs.put(wp, accent, img)
+            out[wp] = img
             value = LinkedHashMap(out)
         }
     }
@@ -435,7 +446,7 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
 
     Column {
         Text(
-            "Dot wallpapers made for Monodot. They use your accent colour, so change it in Look first if you like.",
+            "Wallpapers made for Monodot, using your accent colour. Tap one to preview it full screen.",
             color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
         )
         StockWallpaper.entries.chunked(3).forEach { row ->
@@ -471,9 +482,9 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
         }
     }
 
-    val wp = choosing
-    if (wp != null) {
-        fun set(which: Int) {
+    val start = choosing
+    if (start != null) {
+        WallpaperPreview(vm, start, accent, onApply = { wp, which ->
             choosing = null
             busy = true
             scope.launch {
@@ -482,21 +493,6 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
                 if (ok && !prefs.showWallpaper) prefs.showWallpaper = true
                 Toast.makeText(context, if (ok) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
             }
-        }
-        AlertDialog(
-            onDismissRequest = { choosing = null },
-            containerColor = p.cardHigh,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Set ${wp.label}", color = p.fg) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton("Home screen", Modifier.fillMaxWidth(), primary = false) { set(WallpaperManager.FLAG_SYSTEM) }
-                    PillButton("Lock screen", Modifier.fillMaxWidth(), primary = false) { set(WallpaperManager.FLAG_LOCK) }
-                    PillButton("Both", Modifier.fillMaxWidth()) { set(WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK) }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { PillButton("Cancel", primary = false) { choosing = null } },
-        )
+        }, onDismiss = { choosing = null })
     }
 }

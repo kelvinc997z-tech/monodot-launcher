@@ -1,5 +1,11 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.monodot.launcher.ui.widgets
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.WindowInsets
 import android.appwidget.AppWidgetProviderInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -15,10 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -163,7 +167,7 @@ fun WidgetPicker(
         }
     }
     val cell = 64.dp
-    Column(Modifier.fillMaxSize().background(p.bg.copy(alpha = vm.prefs.menuOpacity)).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(p.bg).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Add widget", color = p.fg, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             PillButton("Close", primary = false, onClick = onClose)
@@ -219,7 +223,7 @@ fun WidgetPicker(
                     }
                 }
             }
-            item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
+            item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(24.dp)) }
         }
     }
 }

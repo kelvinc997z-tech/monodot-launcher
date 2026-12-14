@@ -33,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.geometry.Rect as CRect
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -138,19 +140,21 @@ fun AppTile(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     var menuOpen by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         if (pressed || menuOpen) 0.86f else 1f,
-        spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+        spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "press",
     )
-    var bounds by remember { mutableStateOf(CRect.Zero) }
+    // Kept outside Compose state: it changes on every scroll frame and is only needed at tap time.
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun bounds(): CRect = coords[0]?.takeIf { it.isAttached }?.boundsInWindow() ?: CRect.Zero
     Box(modifier, contentAlignment = Alignment.Center) {
         Column(
             Modifier
                 .combinedClickable(
                     interactionSource = source,
                     indication = null,
-                    onClick = { onOpen(view, bounds.toScreen(view)) },
+                    onClick = { onOpen(view, bounds().toScreen(view)) },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menuOpen = true
@@ -163,8 +167,8 @@ fun AppTile(
             AppIcon(
                 app, style, shape, iconSize,
                 Modifier
-                    .scale(scale)
-                    .onGloballyPositioned { bounds = it.boundsInWindow() },
+                    .graphicsLayer { val k = scale.value; scaleX = k; scaleY = k }
+                    .onPlaced { coords[0] = it },
             )
             if (showLabel) {
                 Spacer(Modifier.height(6.dp))

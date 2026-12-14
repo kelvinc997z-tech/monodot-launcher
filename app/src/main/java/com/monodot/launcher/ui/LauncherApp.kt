@@ -14,6 +14,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -32,7 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -101,13 +107,14 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     var heightPx by remember { mutableStateOf(2000f) }
 
     // ---- drawer motion ----
-    fun openDrawer(focus: Boolean = false) {
+    // velocity is in drawer-fractions per second, so a fling carries straight on into the settle.
+    fun openDrawer(focus: Boolean = false, velocity: Float = 0f) {
         moving = null
         if (focus) searchFocusKey++
-        scope.launch { drawer.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 380f)) }
+        scope.launch { drawer.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 800f, visibilityThreshold = 0.001f), initialVelocity = velocity) }
     }
-    fun closeDrawer() {
-        scope.launch { drawer.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) }
+    fun closeDrawer(velocity: Float = 0f) {
+        scope.launch { drawer.animateTo(0f, spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f), initialVelocity = velocity) }
     }
     fun dragDrawer(deltaFraction: Float) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -115,11 +122,12 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
     }
     fun settleDrawer(velocityY: Float) {
+        val v = (-velocityY / heightPx).coerceIn(-8f, 8f)
         when {
-            velocityY < -900f -> openDrawer()
-            velocityY > 900f -> closeDrawer()
-            drawer.value > 0.4f -> openDrawer()
-            else -> closeDrawer()
+            velocityY < -700f -> openDrawer(velocity = v)
+            velocityY > 700f -> closeDrawer(velocity = v)
+            drawer.value > 0.4f -> openDrawer(velocity = v.coerceAtLeast(0f))
+            else -> closeDrawer(velocity = v.coerceAtMost(0f))
         }
     }
 
@@ -325,7 +333,11 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     val showOnboarding = !isDefault && !prefs.onboardingDone
 
     // ---- status bar ----
-    val hideBar = prefs.hideStatusBarOnHome && drawer.value == 0f && !settingsOpen && !pickerOpen && !showOnboarding
+    val drawerShown by remember { derivedStateOf { drawer.value > 0f } }
+    // Build the drawer once, shortly after start, and keep it, so opening it never has to lay out every icon first.
+    var drawerReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
+    val hideBar = prefs.hideStatusBarOnHome && !drawerShown && !settingsOpen && !pickerOpen && !showOnboarding
     LaunchedEffect(hideBar, p.isDark) {
         val window = activity?.window ?: return@LaunchedEffect
         val c = WindowCompat.getInsetsController(window, view)
@@ -345,7 +357,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
         Box(Modifier.fillMaxSize().background(scrim))
 
-        val d = drawer.value
+        val blurOn = prefs.menuBlur && prefs.menuOpacity < 0.99f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val blurPx = with(density) { 22.dp.toPx() }
         HomeScreen(
             vm = vm,
             introKey = introKey,
@@ -366,33 +379,42 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             },
             onEditWidget = { editing = it },
             modifier = Modifier
-                .then(if (prefs.menuBlur && (d > 0f || settingsOpen)) Modifier.blur((24 * (if (settingsOpen) 1f else d)).dp) else Modifier)
                 .graphicsLayer {
-                    val cover = if (settingsOpen) 1f else d
-                    // The more see-through the menus, the more the home screen fades so the wallpaper shows.
+                    val cover = drawer.value
+                    // Blur grows with the drawer, on the GPU, without rebuilding the screen.
+                    renderEffect = if (blurOn && cover > 0.02f) BlurEffect(blurPx * cover, blurPx * cover, TileMode.Decal) else null
+                    // The more see-through the drawer, the more the home screen fades so the wallpaper shows.
                     alpha = 1f - cover * (0.55f + 0.45f * prefs.menuOpacity)
-                    val s = 1f - 0.07f * cover
+                    val s = 1f - 0.06f * cover
                     scaleX = s; scaleY = s
                 },
         )
 
-        if (d > 0f) {
+        if (drawerReady || drawerShown) {
             AppDrawer(
                 vm = vm,
-                open = true,
+                open = drawerShown,
                 focusKey = searchFocusKey,
                 nestedScroll = drawerScroll,
                 onHeaderDrag = { dragDrawer(-it / heightPx) },
                 onHeaderDragStop = { settleDrawer(it) },
-                onLaunched = { scope.launch { kotlinx.coroutines.delay(350); drawer.snapTo(0f) } },
-                modifier = Modifier.graphicsLayer {
-                    translationY = (1f - d) * heightPx * 0.6f
-                    alpha = (d * 1.6f).coerceAtMost(1f)
-                },
+                onLaunched = { scope.launch { kotlinx.coroutines.delay(250); drawer.snapTo(0f) } },
+                modifier = Modifier
+                    // While closed it stays built but parked off screen, so it costs nothing and takes no touches.
+                    .offset { IntOffset(0, if (drawerShown) 0 else 1_000_000) }
+                    .graphicsLayer {
+                        val d = drawer.value
+                        translationY = (1f - d) * heightPx * 0.4f
+                        alpha = (d * 1.8f).coerceAtMost(1f)
+                    },
             )
         }
 
-        AnimatedVisibility(settingsOpen, enter = slideInVertically { it / 6 } + fadeIn(), exit = slideOutVertically { it / 6 } + fadeOut()) {
+        AnimatedVisibility(
+            settingsOpen,
+            enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 12 } + fadeIn(tween(160)),
+            exit = slideOutVertically(tween(160)) { it / 12 } + fadeOut(tween(140)),
+        ) {
             SettingsScreen(
                 vm = vm,
                 tab = settingsTab,
@@ -403,7 +425,11 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             )
         }
 
-        AnimatedVisibility(pickerOpen, enter = slideInVertically { it / 4 } + fadeIn(), exit = slideOutVertically { it / 4 } + fadeOut()) {
+        AnimatedVisibility(
+            pickerOpen,
+            enter = slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 8 } + fadeIn(tween(160)),
+            exit = slideOutVertically(tween(160)) { it / 8 } + fadeOut(tween(140)),
+        ) {
             WidgetPicker(
                 vm = vm,
                 onPickBuiltin = { type ->

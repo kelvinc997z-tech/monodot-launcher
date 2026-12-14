@@ -1,5 +1,11 @@
 package com.monodot.launcher.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -15,10 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -79,6 +83,7 @@ fun filterApps(apps: List<AppEntry>, query: String): List<AppEntry> {
     }.sortedBy { it.first }.map { it.second }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AppDrawer(
     vm: LauncherViewModel,
@@ -99,8 +104,12 @@ fun AppDrawer(
     val view = LocalView.current
     var renaming by remember { mutableStateOf<AppEntry?>(null) }
 
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     LaunchedEffect(open) {
         if (!open) {
+            gridState.scrollToItem(0)
+            listState.scrollToItem(0)
             query = ""
             focusManager.clearFocus()
             keyboard?.hide()
@@ -169,8 +178,9 @@ fun AppDrawer(
         modifier
             .fillMaxSize()
             .background(p.bg.copy(alpha = vm.prefs.menuOpacity))
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            // Fixed insets, so nothing shifts while the status bar slides in or out.
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
             .imePadding(),
     ) {
         // Handle: drag down here to close.
@@ -203,11 +213,12 @@ fun AppDrawer(
                 val cols = prefs.drawerColumns.coerceIn(3, 6)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(cols),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize().nestedScroll(nestedScroll),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(results, key = { it.key }) { app ->
+                    items(results, key = { it.key }, contentType = { "app" }) { app ->
                         AppTile(
                             app = app, iconSize = (56 * prefs.iconScale).dp, style = prefs.iconStyle, shape = prefs.iconShape,
                             showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.labelSize,
@@ -219,9 +230,10 @@ fun AppDrawer(
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize().nestedScroll(nestedScroll),
+                    state = listState,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 ) {
-                    items(results, key = { it.key }) { app ->
+                    items(results, key = { it.key }, contentType = { "app" }) { app ->
                         var menuOpen by remember { mutableStateOf(false) }
                         Box {
                             Row(
