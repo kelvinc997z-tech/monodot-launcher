@@ -73,6 +73,7 @@ import com.monodot.launcher.LauncherViewModel
 import com.monodot.launcher.data.Accent
 import com.monodot.launcher.data.DotShape
 import com.monodot.launcher.data.DrawerLayout
+import com.monodot.launcher.data.BarIcons
 import com.monodot.launcher.data.IconShape
 import com.monodot.launcher.data.IconStyle
 import com.monodot.launcher.data.LabelFont
@@ -334,6 +335,7 @@ fun SettingsScreen(
                     prefs.hideStatusBarOnHome = it
                 }
             }
+            item { ChoiceRow("Status bar colour", BarIcons.entries.map { it to it.label }, prefs.barIcons) { prefs.barIcons = it } }
             item { ChoiceRow("Clock format", TimeFormat.entries.map { it to it.label }, prefs.timeFormat) { prefs.timeFormat = it } }
 
                 }

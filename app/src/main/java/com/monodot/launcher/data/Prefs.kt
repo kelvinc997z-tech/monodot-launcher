@@ -25,6 +25,7 @@ enum class IconStyle(val label: String) {
 enum class IconShape(val label: String) { CIRCLE("Circle"), SQUIRCLE("Squircle"), ROUNDED("Rounded"), NONE("None") }
 enum class LabelFont(val label: String) { SANS("Sans"), MONO("Mono"), DOTS("Dots") }
 enum class DrawerLayout(val label: String) { GRID("Grid"), LIST("List") }
+enum class BarIcons(val label: String) { AUTO("Auto"), WHITE("White"), BLACK("Black") }
 enum class TimeFormat(val label: String) { SYSTEM("System"), H24("24-hour"), H12("12-hour") }
 enum class SwipeAction(val label: String) {
     DRAWER("App drawer"), SEARCH("Search"), NOTIFICATIONS("Notifications"), QUICK_SETTINGS("Quick settings"), NONE("Nothing")
@@ -45,6 +46,7 @@ class Prefs(context: Context) {
     var showWallpaper by boolPref("show_wallpaper", true)
     var wallpaperDim by floatPref("wallpaper_dim", 0.35f)
     var hideStatusBarOnHome by boolPref("hide_status_home", false)
+    var barIcons by enumPref("bar_icons", BarIcons.AUTO)
     var hideMatchingStatusIcons by boolPref("hide_matching_icons", true)
     var timeFormat by enumPref("time_format", TimeFormat.SYSTEM)
     /** How solid the app drawer and settings are (1 = solid). */

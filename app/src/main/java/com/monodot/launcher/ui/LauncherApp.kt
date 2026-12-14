@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.monodot.launcher.data.DrawerLayout
+import com.monodot.launcher.data.BarIcons
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.pointer.pointerInput
@@ -412,13 +413,20 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     var drawerReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); drawerReady = true }
     val hideBar = prefs.hideStatusBarOnHome && !drawerShown && !settingsOpen && !pickerOpen && !showOnboarding
-    LaunchedEffect(hideBar, p.isDark) {
+    // Your pick for the status bar's colour on home and in the drawer; Monodot's own settings keep the theme's.
+    val darkIcons = when {
+        settingsOpen || pickerOpen || showOnboarding -> !p.isDark
+        prefs.barIcons == BarIcons.WHITE -> false
+        prefs.barIcons == BarIcons.BLACK -> true
+        else -> !p.isDark
+    }
+    LaunchedEffect(hideBar, darkIcons) {
         val window = activity?.window ?: return@LaunchedEffect
         val c = WindowCompat.getInsetsController(window, view)
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (hideBar) c.hide(WindowInsetsCompat.Type.statusBars()) else c.show(WindowInsetsCompat.Type.statusBars())
-        c.isAppearanceLightStatusBars = !p.isDark
-        c.isAppearanceLightNavigationBars = !p.isDark
+        c.isAppearanceLightStatusBars = darkIcons
+        c.isAppearanceLightNavigationBars = darkIcons
     }
 
     // ---- screen ----
