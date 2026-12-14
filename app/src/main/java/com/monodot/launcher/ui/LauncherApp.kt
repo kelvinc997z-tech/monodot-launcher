@@ -429,9 +429,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     // and they hide again as it closes, which is what lays the row out right after the drawer.
     LaunchedEffect(focusLost) {
         if (focusLost == 0 || !gapFixApplies()) return@LaunchedEffect
-        // With notification access, Monodot hears every cleared notification and redraws the row for it then,
-        // so the icons can simply stay hidden: nothing comes back when the shade opens or closes.
-        if (com.monodot.launcher.system.NotifWatch.isEnabled(context)) return@LaunchedEffect
+        // The row only lays itself out right if the icons are showing as the shade closes (2.9.8 kept them
+        // hidden and left the gap), so they come back now and hide the moment the shade hands the screen back.
         clockBack = true
         kotlinx.coroutines.withContext(StatusIcons.worker) { StatusIcons.restore(context, prefs) }
     }
