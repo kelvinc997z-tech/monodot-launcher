@@ -15,7 +15,7 @@ jobs:
           java-version: "17"
       # GitHub's Ubuntu runners come with the Android SDK installed (ANDROID_HOME).
       - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: monodot-launcher-debug
