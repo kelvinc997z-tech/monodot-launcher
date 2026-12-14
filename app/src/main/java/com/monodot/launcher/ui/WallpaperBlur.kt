@@ -48,6 +48,18 @@ import kotlin.math.roundToInt
 enum class BlurSource { NONE, MONODOT, PHONE, PICKED, PREVIEW, COLOURS, SCREEN }
 
 object BlurState {
+    /** True from the moment an app is opened until home shows again: no blur of any kind meanwhile. */
+    var paused by mutableStateOf(false)
+
+    /** Takes the phone's window blur off at once; set while the window blur is in use. */
+    @Volatile var dropWindowBlur: (() -> Unit)? = null
+
+    /** Called right before another app opens, so it never starts behind a blurred launcher window. */
+    fun beforeLaunch() {
+        paused = true
+        runCatching { dropWindowBlur?.invoke() }
+    }
+
     /** Menus, sheets and pick-ups showing over the home screen right now; the blur waits while any is up. */
     var overlays by mutableIntStateOf(0)
 

@@ -168,6 +168,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun launch(app: AppEntry, view: View?, bounds: Rect?) {
         // Put the status bar back before another app shows, not after.
         com.monodot.launcher.system.StatusIcons.restore(context, prefs)
+        com.monodot.launcher.ui.BlurState.beforeLaunch()
         if (prefs.plainLaunch && app.user == Process.myUserHandle()) {
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)

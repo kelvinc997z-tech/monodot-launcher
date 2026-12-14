@@ -442,6 +442,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             else -> Color.White.copy(alpha = prefs.wallpaperDim)
         }
         // Blur is its own setting: it shows at any transparency, with the drawer tint kept light over it.
+        // Blur stays fully off while another app is opening or open, and comes back with home.
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { BlurState.paused = false }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { BlurState.beforeLaunch() }
         val blurOn = prefs.menuBlur
         val blurPx = with(density) { (8 + 34 * prefs.blurStrength).dp.toPx() }
         // A blurred copy of the wallpaper fades in over the real one as the drawer opens.
@@ -520,7 +523,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
         val haveScreen = wantScreen && screenBlur != null
         SideEffect { if (haveScreen) BlurState.source = BlurSource.SCREEN }
-        val useSystemBlur = blurOn && prefs.showWallpaper && !BlurState.exact && !haveScreen && Build.VERSION.SDK_INT >= 31
+        val useSystemBlur = blurOn && !BlurState.paused && prefs.showWallpaper && !BlurState.exact && !haveScreen && Build.VERSION.SDK_INT >= 31
         SideEffect { BlurState.usingSystemBlur = useSystemBlur }
         LaunchedEffect(useSystemBlur, blurPx) {
             val window = activity?.window ?: return@LaunchedEffect
@@ -533,7 +536,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     }
                 }
             }
-            if (!useSystemBlur) { clear(); return@LaunchedEffect }
+            if (!useSystemBlur) { BlurState.dropWindowBlur = null; clear(); return@LaunchedEffect }
+            BlurState.dropWindowBlur = { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) clear() else window.decorView.post { clear() } }
             var last = -1
             var lastBehind = -1
             snapshotFlow { drawer.value }.collect { d ->
@@ -557,7 +561,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             }
         }
         val shownBlur = if (haveScreen) screenBlur else blurredWall
-        if (blurOn && prefs.showWallpaper && shownBlur != null && !useSystemBlur) {
+        if (blurOn && !BlurState.paused && prefs.showWallpaper && shownBlur != null && !useSystemBlur) {
             Image(
                 shownBlur, null,
                 Modifier.fillMaxSize().graphicsLayer { alpha = drawer.value },
