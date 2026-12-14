@@ -94,6 +94,16 @@
                 android:name="android.service.wallpaper"
                 android:resource="@xml/live_wallpaper" />
         </service>
+        <!-- Optional: only notices when a notification goes away, so the status bar icons can be redrawn. -->
+        <service
+            android:name=".system.NotifWatch"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".system.LockService"
             android:exported="false"

@@ -367,11 +367,14 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         iconView.viewTreeObserver.addOnWindowFocusChangeListener(l)
         onDispose { runCatching { iconView.viewTreeObserver.removeOnWindowFocusChangeListener(l) } }
     }
+    // With notification access on, a notification that goes away while home is showing redraws the row too.
+    val notifGone = com.monodot.launcher.system.NotifWatch.removed.intValue
+    LaunchedEffect(notifGone) { if (notifGone > 0) refreshIcons++ }
     LaunchedEffect(refreshIcons) {
         if (refreshIcons == 0) return@LaunchedEffect
         // Wait for the notification shade to finish closing.
         kotlinx.coroutines.delay(300)
-        if (!homeShowing || !prefs.hideMatchingStatusIcons || iconsToHide.isEmpty() ||
+        if (!homeShowing || !prefs.hideMatchingStatusIcons || iconsToHide.isEmpty() || !iconView.hasWindowFocus() ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             StatusIcons.restore(context, prefs)

@@ -366,6 +366,14 @@ fun SettingsScreen(
                     "With a clock widget on home, the status bar clock hides there. Same for the battery widget.",
                 ) { prefs.hideMatchingStatusIcons = it }
             }
+            if (prefs.hideMatchingStatusIcons && canHideIcons) item {
+                val notifOn = remember(resumeTick) { com.monodot.launcher.system.NotifWatch.isEnabled(context) }
+                SwitchRow(
+                    "Close the gap when notifications go", notifOn,
+                    "Lets Monodot notice when a notification goes away, so the other icons move back to the corner straight away. " +
+                        "Android warns that it could read notifications, but Monodot only counts them and never reads them.",
+                ) { com.monodot.launcher.system.NotifWatch.openSettings(context) }
+            }
             if (prefs.hideMatchingStatusIcons && !canHideIcons) item {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.card).padding(16.dp)
@@ -406,7 +414,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 2.9.1", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 2.9.2", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -470,7 +478,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
-        SettingsTab.ABOUT -> "2.9.1" to false
+        SettingsTab.ABOUT -> "2.9.2" to false
     }
 }
 
