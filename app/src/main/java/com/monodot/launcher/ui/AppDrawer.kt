@@ -232,7 +232,7 @@ fun AppDrawer(
                         AppTile(
                             app = app, iconSize = (56 * prefs.iconScale).dp, style = prefs.iconStyle, shape = prefs.iconShape,
                             showLabel = prefs.drawerLabels, labelFont = prefs.labelFont, labelSize = prefs.drawerSizeFor(app.key),
-                            labelLines = 2,
+                            labelLines = 3,
                             onOpen = { v, r -> launch(app, v, r) },
                         ) { close -> menu(app, close) }
                     }
@@ -279,8 +279,8 @@ fun AppDrawer(
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // The name as it will look in the drawer, at the size you pick.
-                    Box(Modifier.width(96.dp).height(64.dp), contentAlignment = Alignment.Center) {
-                        AppLabel(app.label, prefs.labelFont, size, Modifier.fillMaxWidth(), lines = 2)
+                    Box(Modifier.width(96.dp).height(84.dp), contentAlignment = Alignment.Center) {
+                        AppLabel(app.label, prefs.labelFont, size, Modifier.fillMaxWidth(), lines = 3)
                     }
                     androidx.compose.material3.Slider(
                         value = size, onValueChange = { size = it }, valueRange = 8f..20f, steps = 23,
