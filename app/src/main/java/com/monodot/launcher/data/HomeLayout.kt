@@ -394,6 +394,48 @@ class HomeLayout(private val prefs: Prefs) {
         return true
     }
 
+    /**
+     * Where the 1x1 apps and folders on a page would go if item [id] were put at ([tc], [tr]) and they made way for
+     * it, one cell along in reading order, toward the free cell nearest it on that page. Larger items and widgets
+     * stay put and are stepped over. Null when nothing needs to move or the page has no room.
+     */
+    fun reflowPlan(id: Long, tc: Int, tr: Int, cols: Int): Map<Long, Pair<Int, Int>>? {
+        val pr = pageRows
+        if (pr <= 0) return null
+        val me = items.firstOrNull { it.id == id } ?: return null
+        if (me.w != 1 || me.h != 1) return null
+        val page = tr / pr
+        val small = { it: HomeItem -> it.isPlaced && it.id != id && it.w == 1 && it.h == 1 }
+        val blocked = cellsOf(items.filter { it.id != id && !small(it) }, cols, -1L)
+        // The cells of this page that 1x1 items may use, in reading order.
+        val cells = ArrayList<Pair<Int, Int>>()
+        for (r in page * pr until (page + 1) * pr) for (c in 0 until cols) if (key(c, r) !in blocked) cells += c to r
+        val t = cells.indexOf(tc to tr)
+        if (t < 0) return null
+        val at = HashMap<Pair<Int, Int>, HomeItem>()
+        items.filter(small).forEach { at[it.col to it.row] = it }
+        if (at[tc to tr] == null) return null
+        // The nearest free cell, before or after the target; the item's own cell counts as free while it is lifted.
+        var free = -1
+        for (d in 1 until cells.size) {
+            val after = t + d
+            if (after < cells.size && at[cells[after]] == null) { free = after; break }
+            val before = t - d
+            if (before >= 0 && at[cells[before]] == null) { free = before; break }
+        }
+        if (free < 0) return null
+        val plan = HashMap<Long, Pair<Int, Int>>()
+        if (free > t) for (i in t until free) at[cells[i]]?.let { plan[it.id] = cells[i + 1] }
+        else for (i in free + 1..t) at[cells[i]]?.let { plan[it.id] = cells[i - 1] }
+        return plan
+    }
+
+    /** Puts several items in new cells at once, such as a dropped app and the ones that made way for it. */
+    fun placeAll(moves: Map<Long, Pair<Int, Int>>) {
+        if (moves.isEmpty()) return
+        save(items.map { moves[it.id]?.let { (c, r) -> it.copy(col = c, row = r) } ?: it })
+    }
+
     /** Resizes in place if there's room, otherwise moves the item to a free spot. */
     fun resize(id: Long, w: Int, h: Int, cols: Int): Boolean {
         val it = items.firstOrNull { x -> x.id == id } ?: return false

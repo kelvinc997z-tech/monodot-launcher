@@ -448,9 +448,27 @@ fun HomeScreen(
         }
         // Whether an item on home is being dragged with the finger.
         var dragging by remember { mutableStateOf(false) }
+        var reflow by remember { mutableStateOf<Map<Long, Pair<Int, Int>>>(emptyMap()) }
+        // While dragging, home shrinks a little toward the bottom. The item in hand gets this nudge so it stays
+        // under the finger while everything around it shrinks.
+        val dragZoom by animateFloatAsState(
+            if ((dragging && movingId != null) || (appDrag?.active == true && appDrag.fromFolder != null)) 1f else 0f,
+            spring(0.86f, Spring.StiffnessMediumLow), label = "dragZoom",
+        )
+        var zoomAnchor by remember { mutableStateOf(Offset.Zero) }
+        LaunchedEffect(dragging) { if (dragging && finger.value.y < 1e6f) zoomAnchor = finger.value }
+        val heightPx = with(density) { maxHeight.toPx() }
+        fun zoomFix(): Offset {
+            val z = dragZoom
+            if (z <= 0f) return Offset.Zero
+            val k = 1f - 0.1f * z
+            val o = Offset(pageWpx * 0.5f, heightPx * 0.96f)
+            return (zoomAnchor - o) * ((1f - k) / k)
+        }
+        var mergeReady by remember { mutableStateOf(false) }
         // The trash at the top. It only counts when the finger itself is on the bar, not just near the top of
         // the screen, and only after the finger has rested there a moment, so a drag along the top row is safe.
-        val trashBottomPx = with(density) { (topInset + 60.dp).toPx() }
+        val trashBottomPx = with(density) { (topInset + 70.dp).toPx() }
         val trashSidePx = pageWpx * 0.15f
         // Dragging an app on a page other than home, the bar at the top splits: the left half takes it to home.
         val onHomePage by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() == prefs.homePage } }
@@ -614,8 +632,9 @@ fun HomeScreen(
         fun targetCell(m: Placed): Pair<Int, Int> {
             if (paged) {
                 val b = basePx(m.col, m.row)
-                val cx = b.x - scroll0 + drag.value.x + scroll.value
-                val cy = b.y + drag.value.y
+                val fix = zoomFix()
+                val cx = b.x - scroll0 + drag.value.x + fix.x + scroll.value
+                val cy = b.y + drag.value.y + fix.y
                 val pg = floor((cx + m.w * cellPx / 2f + hPadPx) / pageWpx).toInt().coerceIn(0, max(pageCountNow - 1, 0))
                 val c = ((cx - pg * pageWpx) / cellPx).roundToInt().coerceIn(0, cols - m.w)
                 val r = (cy / (cellPx + spreadPx)).roundToInt().coerceIn(0, max(fitRows - m.h, 0))
@@ -628,6 +647,17 @@ fun HomeScreen(
             val others = placedNow.filter { it.item.id != m.item.id }.maxOfOrNull { it.row + it.h } ?: 0
             if (top + m.h * cellPx > rowTopPx(others) + cellPx * 0.2f) r = max(r, others)
             return c to r.coerceIn(0, max(gridRowsNow - m.h, 0))
+        }
+        // Whether the item being dragged sits squarely on its target cell, which is how a folder is made.
+        fun aimedAtCenter(m: Placed): Boolean {
+            if (!paged || m.w != 1 || m.h != 1) return true
+            val b = basePx(m.col, m.row)
+            val fix = zoomFix()
+            val cx = b.x - scroll0 + drag.value.x + fix.x + scroll.value
+            val cy = b.y + drag.value.y + fix.y
+            val (tc, tr) = targetCell(m)
+            val t = basePx(tc, tr)
+            return kotlin.math.abs(cx - t.x) < cellPx * 0.24f && kotlin.math.abs(cy - t.y) < (cellPx + spreadPx) * 0.24f
         }
         fun targetSize(m: Placed): Pair<Int, Int> {
             val w = ((m.w * cellPx + grow.value.x) / cellPx).roundToInt().coerceIn(1, cols - m.col)
@@ -669,6 +699,8 @@ fun HomeScreen(
                 val cur = placedNow.firstOrNull { it.item.id == id } ?: return@run
                 val key = cur.item.appKey ?: return@run
                 if (!dragging) return@run
+                // A folder only when it was held still over the middle of an app; otherwise the apps make way.
+                if (paged && !(mergeReady && aimedAtCenter(cur))) return@run
                 val (tc, tr) = targetCell(cur)
                 val occ = vm.layout.occupantAt(tc, tr, cols, id) ?: return@run
                 if (!occ.isApp && !occ.isFolder) return@run
@@ -704,7 +736,12 @@ fun HomeScreen(
                     val (tc, tr) = targetCell(cur)
                     if (paged) {
                         // Keep it where it is on screen while its cell and the page position change under it.
-                        val moved = pageAllows(cur, tr) && vm.layout.moveTo(cur.item.id, tc, tr, cols)
+                        val plan = if (pageAllows(cur, tr) && cur.w == 1 && cur.h == 1 && !vm.layout.canPlace(cur.item.id, tc, tr, 1, 1, cols))
+                            vm.layout.reflowPlan(cur.item.id, tc, tr, cols) else null
+                        val moved = pageAllows(cur, tr) && if (plan != null) {
+                            vm.layout.placeAll(plan + (cur.item.id to (tc to tr))); true
+                        } else vm.layout.moveTo(cur.item.id, tc, tr, cols)
+                        reflow = emptyMap()
                         val shift = if (moved) basePx(cur.col, cur.row) - basePx(tc, tr) else Offset.Zero
                         drag.snapTo(drag.value + shift + Offset(scroll.value - scroll0, 0f))
                         scroll0 = scroll.value
@@ -724,16 +761,39 @@ fun HomeScreen(
         val movingNow by rememberUpdatedState(moving)
         val dropCell by remember(movingId, cols, cellPx) { derivedStateOf { movingNow?.let { targetCell(it) } } }
         val dropSize by remember(movingId, cols, cellPx) { derivedStateOf { movingNow?.let { targetSize(it) } } }
+        val dropCentered by remember(movingId, cols, cellPx) { derivedStateOf { movingNow?.let { aimedAtCenter(it) } ?: false } }
+        // Apps make way for the one being dragged: after a short pause over a cell, the ones in the way slide one
+        // cell along. Held still over the middle of an app a little longer, it becomes a folder instead.
+        LaunchedEffect(dropCell, dropCentered, dragging, movingId) {
+            mergeReady = false
+            val m = movingNow
+            val cellNow = dropCell
+            if (!dragging || m == null || cellNow == null || !paged || m.w != 1 || m.h != 1) { reflow = emptyMap(); return@LaunchedEffect }
+            val (tc, tr) = cellNow
+            val occ = vm.layout.occupantAt(tc, tr, cols, m.item.id)
+            val canFold = m.item.isApp && occ != null && (occ.isApp || occ.isFolder)
+            if (dropCentered && canFold) {
+                // Hovering on an app: keep things where they are, and offer a folder after a moment.
+                reflow = emptyMap()
+                delay(420)
+                mergeReady = true
+                return@LaunchedEffect
+            }
+            delay(110)
+            reflow = if (pageAllows(m, tr)) vm.layout.reflowPlan(m.item.id, tc, tr, cols) ?: emptyMap() else emptyMap()
+        }
 
         Column(
             Modifier
                 .fillMaxSize()
                 // Holding empty space shrinks home up toward the top, making room for the dock of options below.
+                // Dragging an item shrinks it a little and lowers it, so the bar at the top has room of its own.
                 .graphicsLayer {
                     val o = options.value
-                    val k = 1f - 0.2f * o
+                    val z = dragZoom
+                    val k = 1f - 0.2f * o - 0.1f * z
                     scaleX = k; scaleY = k
-                    transformOrigin = TransformOrigin(0.5f, 0.04f)
+                    transformOrigin = if (o > 0f) TransformOrigin(0.5f, 0.04f) else TransformOrigin(0.5f, 0.96f)
                     translationX = nudge.value
                     if (o > 0f) {
                         shape = RoundedCornerShape((34 * o).dp)
@@ -814,6 +874,8 @@ fun HomeScreen(
                     placed.forEach { pl ->
                         key(pl.item.id) {
                             val isMoving = pl.item.id == movingId
+                            // Where it shows while it makes way for the app being dragged; it glides there.
+                            val (vc, vr) = reflow[pl.item.id] ?: (pl.col to pl.row)
                             val shown = if (isMoving && resizing) {
                                 val (tw, th) = dropSize ?: (pl.w to pl.h); pl.copy(w = tw, h = th)
                             } else pl
@@ -824,7 +886,7 @@ fun HomeScreen(
                                 cell = cell,
                                 rows = gridRows,
                                 enter = { enter.value },
-                                translate = if (isMoving || pl.item.id == settlingId) ({ drag.value }) else ({ Offset.Zero }),
+                                translate = if (isMoving || pl.item.id == settlingId) ({ drag.value + zoomFix() }) else ({ Offset.Zero }),
                                 height = when {
                                     pl.row in compactRows && shown.h == 1 -> cell * searchRow
                                     round -> cell * shown.h
@@ -836,10 +898,10 @@ fun HomeScreen(
                                         val b = basePx(pl.col, pl.row)
                                         IntOffset((b.x - scroll0).roundToInt(), (b.y + if (round) spreadPx * (shown.h - 1) / 2f else 0f).roundToInt())
                                     })
-                                    else -> ({ cellOffset(pl.col, pl.row) + IntOffset(0, if (round) (spreadPx * (shown.h - 1) / 2f).roundToInt() else 0) })
+                                    else -> ({ cellOffset(vc, vr) + IntOffset(0, if (round) (spreadPx * (shown.h - 1) / 2f).roundToInt() else 0) })
                                 },
                                 lifted = isMoving && (dragging || resizing),
-                                rest = if (paged) basePx(pl.col, pl.row) else Offset(pl.col * cellPx, rowTopPx(pl.row)),
+                                rest = if (paged) basePx(vc, vr) else Offset(pl.col * cellPx, rowTopPx(pl.row)),
                                 glide = !isMoving && pl.item.id != settlingId,
                                 doomed = (isMoving && overTrash) || pl.item.id == vanishingId,
                                 fade = if (pl.item.id == vanishingId) ({ vanish.value }) else ({ 1f }),
@@ -897,9 +959,9 @@ fun HomeScreen(
                             val ghostW by animateDpAsState(cell * tw, spring(0.85f, Spring.StiffnessMedium), label = "ghostW")
                             val ghostH by animateDpAsState(cell * th + spread * (th - 1), spring(0.85f, Spring.StiffnessMedium), label = "ghostH")
                             val ghostOffset: Density.() -> IntOffset = { IntOffset((ghostAt.x - (if (paged) scroll.value else 0f)).roundToInt(), ghostAt.y.roundToInt()) }
-                            val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) && pageAllows(m, tr) &&
+                            val ok = (vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) || reflow.isNotEmpty()) && pageAllows(m, tr) &&
                                 fitsWith(m.item.id, tr, th, m.item.widget == WidgetType.SEARCH)
-                            val merge = dragging && m.item.isApp &&
+                            val merge = dragging && m.item.isApp && mergeReady &&
                                 vm.layout.occupantAt(tc, tr, cols, m.item.id)?.let { it.isApp || it.isFolder } == true
                             if (merge) Box(
                                 Modifier
@@ -924,7 +986,8 @@ fun HomeScreen(
                             Modifier
                                 .offset {
                                     val b = basePx(m.col, m.row)
-                                    IntOffset((b.x - (if (paged) scroll0 else 0f) + drag.value.x).roundToInt(), (b.y + drag.value.y).roundToInt())
+                                    val fix = zoomFix()
+                                    IntOffset((b.x - (if (paged) scroll0 else 0f) + drag.value.x + fix.x).roundToInt(), (b.y + drag.value.y + fix.y).roundToInt())
                                 }
                                 // Size follows the finger in the layout pass only, with no rebuild.
                                 .layout { measurable, _ ->
@@ -1036,7 +1099,7 @@ fun HomeScreen(
                     val now = SystemClock.uptimeMillis()
                     if (since == 0L) since = now
                     // The first turn comes quickly; staying at the edge turns again a little slower.
-                    if (now - since >= (if (turned) 650L else 350L)) {
+                    if (now - since >= (if (turned) 600L else 260L)) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         scroll.animateTo((cur + dir) * pageWpx, tween(380, easing = FastOutSlowInEasing))
                         turned = true

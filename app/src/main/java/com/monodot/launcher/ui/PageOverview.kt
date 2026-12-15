@@ -80,7 +80,7 @@ fun PageOverview(
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = enter.value }
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = 0.75f))
             .clickable(remember { MutableInteractionSource() }, null) { onOpenPage(null) },
     ) {
         Column(
@@ -195,7 +195,7 @@ private fun PageCard(vm: LauncherViewModel, items: List<Placed>, cols: Int, rows
             .fillMaxWidth()
             .aspectRatio(aspect)
             .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = if (home) 0.16f else 0.10f))
+            .background(Color(0xFF262626).copy(alpha = 0.92f))
             .border(if (home) 1.5.dp else 0.dp, Color.White.copy(alpha = if (home) 0.6f else 0f), RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .padding(8.dp),
@@ -218,7 +218,7 @@ private fun PageCard(vm: LauncherViewModel, items: List<Placed>, cols: Int, rows
                         .size(cw * pl.w, ch * pl.h)
                         .padding(3.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.22f)),
+                        .background(Color.White.copy(alpha = 0.16f)),
                 )
             }
         }
