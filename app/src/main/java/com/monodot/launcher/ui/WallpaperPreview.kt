@@ -280,16 +280,18 @@ fun WallpaperPreview(
                         .clip(RoundedCornerShape(50))
                         .background(p.cardHigh.copy(alpha = 0.85f))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Black and white means the reverse of the design: a dark one gets White, a light one gets Black.
                     WallTone.ALL.forEachIndexed { i, tone ->
+                        if (tone.sameShade(cur.light)) return@forEachIndexed
                         val on = curTone == i
-                        val base = tone.map(if (cur.light) android.graphics.Color.rgb(236, 234, 229) else android.graphics.Color.rgb(6, 6, 6))
+                        val base = tone.map(if (cur.light) android.graphics.Color.rgb(236, 234, 229) else android.graphics.Color.rgb(6, 6, 6), cur.light)
                         val dotC = WallTone.dotOf(WallTone.pack(accent, i))
                         Box(
                             Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(Color(base))
                                 .border(if (on) 2.dp else 1.dp, if (on) p.fg else p.fg3.copy(alpha = 0.6f), CircleShape)

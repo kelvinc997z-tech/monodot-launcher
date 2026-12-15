@@ -64,10 +64,10 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
         // A colour choice reshades every colour of the design, and the small dot takes the choice's own colour.
         val tn = WallTone.of(accentIn)
         val accent = WallTone.dotOf(accentIn)
-        fun tc(r: Int, g: Int, b: Int) = tn.map(Color.rgb(r, g, b))
-        fun tca(a: Int, r: Int, g: Int, b: Int) = tn.map(Color.argb(a, r, g, b))
-        val tWhite = tn.map(Color.WHITE)
-        val tBlack = tn.map(Color.BLACK)
+        fun tc(r: Int, g: Int, b: Int) = tn.map(Color.rgb(r, g, b), light)
+        fun tca(a: Int, r: Int, g: Int, b: Int) = tn.map(Color.argb(a, r, g, b), light)
+        val tWhite = tn.map(Color.WHITE, light)
+        val tBlack = tn.map(Color.BLACK, light)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val bg = if (light) tc(236, 234, 229) else tc(6, 6, 6)
         val ink = if (light) tc(20, 20, 20) else tc(235, 235, 235)
@@ -177,7 +177,7 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                     hsv[0] = ((u * 140f + v * 220f + t * 18f) % 360f + 360f) % 360f
                     hsv[1] = 0.62f; hsv[2] = 1f
                     val wave = sin((u * 3f + v * 5f) * 2.2f - t * 1.3f) * 0.5f + 0.5f
-                    dot(x, y, maxR * (0.35f + 0.6f * wave), tn.map(Color.HSVToColor(hsv)), 0.95f)
+                    dot(x, y, maxR * (0.35f + 0.6f * wave), tn.map(Color.HSVToColor(hsv), light), 0.95f)
                 }
             }
             LAGOON -> {
@@ -700,10 +700,24 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
  * [hue], and the small dot becomes [dot]. The choice rides inside the accent colour's alpha byte, so anything
  * that already stores a wallpaper's accent keeps its colour version too. Full alpha means the original look.
  */
-class WallTone(val name: String, private val dark: Int, private val light: Int, val dot: Int?, private val hue: Float) {
-    fun map(c: Int): Int {
+class WallTone(
+    val name: String, private val dark: Int, private val light: Int, val dot: Int?, private val hue: Float,
+    /** For the black and white versions: true for a white background, false for black. */
+    private val mono: Boolean? = null,
+) {
+    /** A black and white version that would only repeat the design's own shade, so it isn't offered. */
+    fun sameShade(designLight: Boolean) = mono == designLight
+
+    /** [c] as this version shows it, in a design that is [designLight] (a white background) or dark. */
+    fun map(c: Int, designLight: Boolean): Int {
         if (dot == null) return c
         val a = Color.alpha(c); val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+        if (mono != null) {
+            // Everything turns grey, and a design whose background is the other shade is flipped.
+            val l = (0.299f * r + 0.587f * g + 0.114f * b).toInt().coerceIn(0, 255)
+            val v = if (mono != designLight) 255 - l else l
+            return Color.argb(a, v, v, v)
+        }
         val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
         val sat = if (mx == 0) 0f else (mx - mn) / mx.toFloat()
         if (sat < 0.16f) {
@@ -726,6 +740,8 @@ class WallTone(val name: String, private val dark: Int, private val light: Int, 
             WallTone("Rose", Color.rgb(34, 8, 22), Color.rgb(246, 198, 218), Color.rgb(255, 70, 140), 335f),
             WallTone("Violet", Color.rgb(18, 10, 42), Color.rgb(214, 202, 248), Color.rgb(146, 104, 255), 265f),
             WallTone("Gold", Color.rgb(30, 22, 6), Color.rgb(242, 226, 184), Color.rgb(240, 172, 0), 44f),
+            WallTone("White", 0, 0, Color.rgb(20, 20, 20), 0f, mono = true),
+            WallTone("Black", 0, 0, Color.rgb(240, 240, 240), 0f, mono = false),
         )
         /** [accent] with colour version [variant] tucked into it. */
         fun pack(accent: Int, variant: Int): Int = (accent and 0xFFFFFF) or ((255 - variant.coerceIn(0, ALL.lastIndex)) shl 24)
