@@ -127,6 +127,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     var introKey by remember { mutableIntStateOf(0) }
     var searchFocusKey by remember { mutableIntStateOf(0) }
     var isDefault by remember { mutableStateOf(HomeRole.isDefault(context)) }
+    var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!prefs.setupDone) }
     var heightPx by remember { mutableStateOf(2000f) }
 
     // ---- drawer motion ----
@@ -499,7 +500,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
     }
 
-    val showOnboarding = !isDefault && !prefs.onboardingDone
+    val showOnboarding = guideOpen
 
     // The blur follows the real wallpaper once Android allows it, so ask once, by itself, the first time it's needed.
     val askWallpaperAccess = rememberWallpaperAccessRequest()
@@ -917,6 +918,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 onClose = { settingsOpen = false },
                 onAddWidget = { pickerOpen = true },
                 onRequestDefault = { requestDefault() },
+                onOpenGuide = { settingsOpen = false; guideOpen = true },
             )
         }
 
@@ -950,8 +952,22 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
 
         LaunchCoverLayer()
 
-        if (showOnboarding && vm.loaded) {
-            Onboarding(onSetDefault = { requestDefault() }, onLater = { prefs.onboardingDone = true })
+        AnimatedVisibility(
+            showOnboarding && vm.loaded,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(420)) + androidx.compose.animation.scaleOut(tween(420, easing = FastOutSlowInEasing), targetScale = 1.06f),
+        ) {
+            SetupGuide(
+                vm = vm,
+                isDefault = isDefault,
+                onSetDefault = { requestDefault() },
+                onFinish = {
+                    prefs.setupDone = true
+                    prefs.onboardingDone = true
+                    guideOpen = false
+                    introKey++
+                },
+            )
         }
 
         editing?.let { item ->

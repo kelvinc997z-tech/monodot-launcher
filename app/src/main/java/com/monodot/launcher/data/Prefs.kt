@@ -143,6 +143,13 @@ class Prefs(context: Context) {
     var weatherFahrenheit by boolPref("weather_f", false)
 
     var onboardingDone by boolPref("onboarding_done", false)
+    /** The first-run guide was finished or skipped. */
+    var setupDone by boolPref("setup_done", false)
+
+    init {
+        // Someone updating from an older Monodot already set things up, so the guide is only for new installs.
+        if (!sp.contains("setup_done") && sp.contains("home_items")) sp.edit().putBoolean("setup_done", true).apply()
+    }
 
     fun labelFor(key: String, fallback: String): String = customLabels[key] ?: fallback
 
