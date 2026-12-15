@@ -108,7 +108,7 @@ private data class PendingWidget(val id: Int, val info: AppWidgetProviderInfo)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
+fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Boolean>) {
     val p = LocalPalette.current
     val prefs = vm.prefs
     val context = LocalContext.current
@@ -123,6 +123,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     var settingsTab by remember { mutableStateOf<SettingsTab?>(null) }
     var moving by remember { mutableStateOf<Long?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
+    var homeKey by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<HomeItem?>(null) }
     var introKey by remember { mutableIntStateOf(0) }
     var searchFocusKey by remember { mutableIntStateOf(0) }
@@ -304,7 +305,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         }
         if (!vm.layout.addWidget(WidgetType.ANDROID, w.coerceIn(1, prefs.homeColumns), h.coerceIn(1, 4), appWidgetId = id, cols = prefs.homeColumns)) {
             runCatching { vm.widgetHost.deleteAppWidgetId(id) }
-            android.widget.Toast.makeText(context, tr("No room for this widget on the first page"), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, tr("No room for this widget on the home page"), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
     fun configureOrAdd(id: Int, info: AppWidgetProviderInfo) {
@@ -480,7 +481,9 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
     }
 
     LaunchedEffect(homePresses) {
-        homePresses.collect {
+        homePresses.collect { wasAway ->
+            // Back to the home page: at once when coming back from an app, with a glide when already home.
+            homeKey = if (wasAway) -(kotlin.math.abs(homeKey) + 1) else kotlin.math.abs(homeKey) + 1
             editing = null
             moving = null
             pickerOpen = false
@@ -757,6 +760,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
         androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides homeInk) {
         HomeScreen(
             appDrag = appDrag,
+            homeKey = homeKey,
             vm = vm,
             introKey = introKey,
             nestedScroll = homeScroll,
@@ -932,7 +936,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 onPickBuiltin = { type ->
                     val (w, h) = type.sizes.first()
                     if (!vm.layout.addWidget(type, w, h, cols = prefs.homeColumns)) {
-                        android.widget.Toast.makeText(context, tr("No room for this widget on the first page"), android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, tr("No room for this widget on the home page"), android.widget.Toast.LENGTH_SHORT).show()
                         return@WidgetPicker
                     }
                     pickerOpen = false

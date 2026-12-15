@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,7 +82,7 @@ private val CHECK = listOf(
     ".........", "........#", ".......##", "#.....##.", "##...##..", ".##.##...", "..###....", "...#.....", ".........",
 )
 
-private const val STEPS = 3
+private const val STEPS = 4
 
 /**
  * The first-run guide: a welcome, making Monodot the home app, picking how apps are found, and a few things worth knowing.
@@ -155,6 +156,8 @@ fun SetupGuide(vm: LauncherViewModel, isDefault: Boolean, onSetDefault: () -> Un
                         vm.setHomeOnly(homeOnly)
                         go(2)
                     }
+                    // Two gestures for the pages, told for the mode they just picked.
+                    2 -> GesturesStep(homeOnly) { go(3) }
                     // Last, and up to them: making Monodot the home app.
                     else -> HomeAppStep(isDefault, onSetDefault, onFinish = onFinish)
                 }
@@ -211,7 +214,7 @@ private fun HomeAppStep(isDefault: Boolean, onSetDefault: () -> Unit, onFinish: 
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(12.dp))
-        StepTitle("02", "Make Monodot your home screen", "Optional. The home button will then bring you here. You can also do this later in Settings.")
+        StepTitle("03", "Make Monodot your home screen", "Optional. The home button will then bring you here. You can also do this later in Settings.")
         Box(Modifier.weight(1f).fillMaxWidth().reveal(3), contentAlignment = Alignment.Center) {
             HomeBeacon(isDefault, Modifier.size(220.dp))
         }
@@ -291,6 +294,170 @@ private fun ModeCard(homeOnly: Boolean, selected: Boolean, title: String, body: 
         }
         Spacer(Modifier.height(6.dp))
         Text(body, color = p.fg2, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.heightIn(min = 48.dp))
+    }
+}
+
+@Composable
+private fun GesturesStep(homeOnly: Boolean, onNext: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Spacer(Modifier.height(12.dp))
+        StepTitle(
+            "02", "Two gestures for your pages",
+            if (homeOnly) "Your apps live on pages. These two keep them easy to manage."
+            else "Home can have more than one page. These two help you move around.",
+        )
+        Spacer(Modifier.height(24.dp))
+        Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GestureCard(
+                "Pinch to see every page",
+                "Choose which page is home, or add a new one.",
+                Modifier.weight(1f).reveal(3),
+            ) { m -> PinchDemo(m) }
+            GestureCard(
+                "Drag up to send home",
+                if (homeOnly) "Hold an app on another page and drag it to the top. The other pages stay in A to Z order."
+                else "Hold an app on another page and drag it to the top to bring it home.",
+                Modifier.weight(1f).reveal(4),
+            ) { m -> DragUpDemo(m) }
+        }
+        Spacer(Modifier.height(24.dp))
+        PillButton("Next", Modifier.fillMaxWidth().reveal(6), onClick = onNext)
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun GestureCard(title: String, body: String, modifier: Modifier, demo: @Composable (Modifier) -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(p.card)
+            .border(1.dp, p.line, RoundedCornerShape(26.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        demo(Modifier.fillMaxHeight().aspectRatio(0.52f))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = p.fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(body, color = p.fg2, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+    }
+}
+
+/** Two fingers pinch, and home steps back into a row of small pages with a house over the home one. */
+@Composable
+private fun PinchDemo(modifier: Modifier) {
+    val p = LocalPalette.current
+    val t = rememberInfiniteTransition(label = "pinch")
+    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4000, easing = LinearEasing)), label = "p")
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val corner = CornerRadius(w * 0.16f)
+        val ink = p.fg
+        drawRoundRect(p.bg, cornerRadius = corner)
+        clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, corner)) }) {
+            val z = ease(phase, 0.3f, 0.5f) - ease(phase, 0.82f, 0.95f)
+            // The pages: full size at first, then three small ones side by side.
+            val pw = w * (1f - 0.62f * z)
+            val ph = h * (1f - 0.62f * z)
+            val top = h * 0.5f - ph / 2f + h * 0.05f * z
+            for (k in -1..1) {
+                val cx = w / 2f + k * (pw + w * 0.06f)
+                val a = if (k == 0) 1f else z
+                if (a <= 0.01f) continue
+                drawRoundRect(ink.copy(alpha = 0.1f * a + 0.06f * z), Offset(cx - pw / 2f, top), Size(pw, ph), CornerRadius(w * 0.1f))
+                val ir = pw * 0.07f
+                val pad = pw * 0.14f
+                for (r in 0 until 3) for (c in 0 until 4) {
+                    val x = cx - pw / 2f + pad + (c + 0.5f) * (pw - 2 * pad) / 4f
+                    val y = top + ph * (if (k == 0) 0.58f else 0.2f) + r * (pw - 2 * pad) / 4f
+                    drawCircle(ink.copy(alpha = 0.8f * a), ir, Offset(x, y))
+                }
+                // The house over each page: full over home.
+                if (z > 0.05f) {
+                    val hx = cx
+                    val hy = top - w * 0.1f
+                    val hs = w * 0.035f
+                    val path = Path().apply {
+                        moveTo(hx, hy - hs); lineTo(hx + hs, hy); lineTo(hx + hs * 0.7f, hy); lineTo(hx + hs * 0.7f, hy + hs)
+                        lineTo(hx - hs * 0.7f, hy + hs); lineTo(hx - hs * 0.7f, hy); lineTo(hx - hs, hy); close()
+                    }
+                    if (k == 0) drawPath(path, ink.copy(alpha = z))
+                    else drawPath(path, ink.copy(alpha = 0.6f * z), style = Stroke(1.dp.toPx()))
+                }
+            }
+            // Two fingers coming together.
+            val fa = ease(phase, 0.06f, 0.14f) - ease(phase, 0.48f, 0.56f)
+            if (fa > 0f) {
+                val g = ease(phase, 0.14f, 0.48f)
+                val dx = w * (0.32f - 0.2f * g)
+                val dy = h * (0.18f - 0.11f * g)
+                drawCircle(ink.copy(alpha = 0.35f * fa), w * 0.07f, Offset(w / 2f - dx, h / 2f - dy))
+                drawCircle(ink.copy(alpha = 0.35f * fa), w * 0.07f, Offset(w / 2f + dx, h / 2f + dy))
+            }
+        }
+        drawRoundRect(p.fg.copy(alpha = 0.35f), cornerRadius = corner, style = Stroke(1.5.dp.toPx()))
+    }
+}
+
+/** An app is picked up, carried to the bar at the top, and the page slides over to home with it. */
+@Composable
+private fun DragUpDemo(modifier: Modifier) {
+    val p = LocalPalette.current
+    val t = rememberInfiniteTransition(label = "dragup")
+    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4400, easing = LinearEasing)), label = "p")
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val corner = CornerRadius(w * 0.16f)
+        val ink = p.fg
+        drawRoundRect(p.bg, cornerRadius = corner)
+        clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, corner)) }) {
+            val pad = w * 0.11f
+            val ir = w * 0.068f
+            val gap = (w - 2 * pad) / 4f
+            fun colX(i: Int) = pad + (i + 0.5f) * gap
+            val lift = ease(phase, 0.1f, 0.18f)
+            val up = ease(phase, 0.2f, 0.42f)
+            val slide = ease(phase, 0.48f, 0.66f)
+            val drop = ease(phase, 0.7f, 0.8f)
+            val back = ease(phase, 0.9f, 0.99f)
+            val shift = (slide - back) * w
+            // Home page on the left: a clock and a short row. The other page: a grid of apps.
+            for (c in 0 until 4) drawRoundRect(ink.copy(alpha = 0.5f), Offset(colX(c) - ir * 0.6f - w + shift, h * 0.14f), Size(ir * 1.2f, ir * 2f), CornerRadius(ir * 0.4f))
+            for (c in 0 until 3) drawCircle(ink.copy(alpha = 0.82f), ir, Offset(colX(c) - w + shift, h * 0.5f))
+            for (r in 0 until 5) for (c in 0 until 4) {
+                if (r == 2 && c == 1) continue
+                drawCircle(ink.copy(alpha = 0.82f), ir, Offset(colX(c) + shift, h * 0.3f + r * gap))
+            }
+            // The bar at the top, with home on its left half.
+            val bar = (up - drop).coerceIn(0f, 1f)
+            if (bar > 0f) {
+                val hot = ease(phase, 0.38f, 0.44f) * (1f - drop)
+                drawRoundRect(ink.copy(alpha = (0.12f + 0.4f * hot) * bar), Offset(w * 0.06f, h * 0.05f), Size(w * 0.42f, h * 0.07f), CornerRadius(w))
+                drawRoundRect(ink.copy(alpha = 0.12f * bar), Offset(w * 0.52f, h * 0.05f), Size(w * 0.42f, h * 0.07f), CornerRadius(w))
+            }
+            // The app in hand.
+            val sx = colX(1)
+            val sy = h * 0.3f + 2 * gap
+            val ex = w * 0.27f
+            val ey = h * 0.085f
+            val tx = colX(3) - w + w
+            val ty = h * 0.5f
+            val x = if (drop > 0f) ex + (tx - ex) * drop else sx + (ex - sx) * up
+            val y = if (drop > 0f) ey + (ty - ey) * drop else sy + (ey - sy) * up
+            val scale = 1f + 0.18f * lift * (1f - drop)
+            val gone = 1f - back
+            drawCircle(ink.copy(alpha = gone), ir * scale, Offset(x, y))
+            val fa = lift * (1f - drop)
+            if (fa > 0f) drawCircle(ink.copy(alpha = 0.3f * fa), w * 0.08f, Offset(x, y + ir * 0.4f))
+        }
+        drawRoundRect(p.fg.copy(alpha = 0.35f), cornerRadius = corner, style = Stroke(1.5.dp.toPx()))
     }
 }
 

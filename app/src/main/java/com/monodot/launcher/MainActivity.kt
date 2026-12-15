@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 class MainActivity : ComponentActivity() {
 
     /** Fires when the home button or home gesture is used while Monodot is already in front. */
-    private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val homePresses = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    /** Whether another app was in front, so a home press is a return rather than a press on home itself. */
+    private var away = false
 
     /** Called with the result of an Android widget's own setup screen. */
     var onWidgetConfigured: ((Int) -> Unit)? = null
@@ -39,8 +41,14 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun onStop() {
+        super.onStop()
+        away = true
+    }
+
     override fun onResume() {
         super.onResume()
+        away = false
         // Coming back home is a moment of movement too.
         com.monodot.launcher.system.RefreshRate.touched(this)
     }
@@ -48,7 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
-            homePresses.tryEmit(Unit)
+            homePresses.tryEmit(away)
         }
     }
 

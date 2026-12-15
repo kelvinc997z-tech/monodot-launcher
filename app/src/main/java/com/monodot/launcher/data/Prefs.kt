@@ -123,6 +123,19 @@ class Prefs(context: Context) {
     /** Every app lives on the home screen and there is no app list: swiping up only searches. */
     var homeOnly by boolPref("home_only", false)
     var pageDots by boolPref("page_dots", true)
+    // Which home page is the home page, and how many pages there are at least, kept for each mode.
+    var homePageOnly by intPref("home_page_only", 0)
+    var homePageDrawer by intPref("home_page_drawer", 0)
+    var homePagesOnly by intPref("home_pages_only", 1)
+    var homePagesDrawer by intPref("home_pages_drawer", 1)
+    /** The page that holds the widgets and that the home button comes back to. */
+    var homePage: Int
+        get() = (if (homeOnly) homePageOnly else homePageDrawer).coerceAtLeast(0)
+        set(v) { if (homeOnly) homePageOnly = v.coerceAtLeast(0) else homePageDrawer = v.coerceAtLeast(0) }
+    /** At least this many home pages, so an empty page you added stays. */
+    var homePages: Int
+        get() = (if (homeOnly) homePagesOnly else homePagesDrawer).coerceAtLeast(1)
+        set(v) { if (homeOnly) homePagesOnly = v.coerceAtLeast(1) else homePagesDrawer = v.coerceAtLeast(1) }
     /** Home item ids that Home screen only added, taken off again when it is turned off. */
     var homeOnlyAdded by stringSetPref("home_only_added")
     var swipeDownDrawer by enumPref("swipe_down", SwipeAction.NOTIFICATIONS)

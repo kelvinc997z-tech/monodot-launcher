@@ -227,6 +227,7 @@ fun HomeScreen(
     onEditWidget: (HomeItem) -> Unit,
     modifier: Modifier = Modifier,
     appDrag: AppDragState? = null,
+    homeKey: Int = 0,
 ) {
     val prefs = vm.prefs
     val p = LocalPalette.current
@@ -247,14 +248,29 @@ fun HomeScreen(
 
     // Where the finger is on the home screen, watched without taking the touch, for the trash at the top.
     val finger = remember { mutableStateOf(Offset(0f, Float.MAX_VALUE)) }
+    // Pinching home in shows every page, to pick the home page or add one.
+    var overviewOpen by remember { mutableStateOf(false) }
+    val movingIdNow by rememberUpdatedState(movingId)
     BoxWithConstraints(
         modifier
             .fillMaxSize()
             .pointerInput(Unit) {
                 awaitPointerEventScope {
+                    var pinchFrom = 0f
                     while (true) {
                         val ev = awaitPointerEvent(PointerEventPass.Initial)
-                        val c = ev.changes.firstOrNull { it.pressed } ?: continue
+                        val down = ev.changes.filter { it.pressed }
+                        if (down.size >= 2 && movingIdNow == null && !overviewOpen) {
+                            val d = (down[0].position - down[1].position).getDistance()
+                            if (pinchFrom <= 0f) pinchFrom = d
+                            else if (d < pinchFrom * 0.72f) {
+                                pinchFrom = 0f
+                                overviewOpen = true
+                                down.forEach { it.consume() }
+                                continue
+                            }
+                        } else if (down.size < 2) pinchFrom = 0f
+                        val c = down.firstOrNull() ?: continue
                         if (!c.previousPressed) { HomeTouch.startX = c.position.x; HomeTouch.startY = c.position.y }
                         HomeTouch.dx = c.position.x - HomeTouch.startX
                         HomeTouch.dy = c.position.y - HomeTouch.startY
@@ -272,12 +288,13 @@ fun HomeScreen(
         val maxHeight = tallest[0]
         val cols = prefs.homeColumns.coerceIn(3, 6)
         val fullCell = (maxWidth - 12.dp * 2) / cols
-        // Home screen only splits home into pages you swipe sideways. Otherwise home is one page, exactly as before.
-        val paged = prefs.homeOnly
-        // The room between the status bar and the navigation bar. Without pages it reaches right up to the status bar.
-        val roomH = maxHeight - topInset - bottomInset - (if (paged) 18.dp else 12.dp)
+        // Home is split into pages you swipe sideways, in both modes. One of them is the home page.
+        val paged = true
+        // The room between the status bar and the navigation bar.
+        val roomH = maxHeight - topInset - bottomInset - (if (prefs.homeOnly) 18.dp else 12.dp)
         val fitRows = floor((roomH / fullCell)).toInt().coerceAtLeast(1)
         val pageWpx = with(density) { maxWidth.toPx() }
+        val homePage = prefs.homePage
 
         val items = vm.layout.items
         val placed = remember(items, cols, appsByKey) {
@@ -333,8 +350,14 @@ fun HomeScreen(
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
         val spreadPx = with(density) { spread.toPx() }
-        LaunchedEffect(items, cols, fitRows, paged) {
+        LaunchedEffect(items, cols, fitRows, paged, homePage) {
             vm.layout.pageRows = if (paged) fitRows else 0
+            vm.layout.homePage = homePage
+            // The app drawer home used to be one page anchored to the bottom. Once, lift it so it fits on its page.
+            if (!prefs.homeOnly && !prefs.sp.getBoolean("drawer_paged_3025", false)) {
+                prefs.sp.edit().putBoolean("drawer_paged_3025", true).apply()
+                vm.layout.liftInto(fitRows)
+            }
             vm.layout.ensurePlaced(cols, if (paged) fitRows else homeRows)
         }
         // One spare row under the last one, so something can be dropped below it.
@@ -352,7 +375,7 @@ fun HomeScreen(
         /** Whether home still fits on the screen at full size with item [id] at [row] and [h] rows tall (null: a new 1x1 app). */
         /** With pages, a widget stays on the first page; one already on a later page may only move within it. */
         fun pageAllows(m: Placed, row: Int): Boolean =
-            !paged || m.item.widget == null || row / fitRows == 0 || row / fitRows == m.row / fitRows
+            !paged || m.item.widget == null || row / fitRows == homePage || row / fitRows == m.row / fitRows
         fun fitsWith(id: Long?, row: Int, h: Int, search: Boolean): Boolean {
             if (paged) return true
             val rest = placedNow.filter { it.item.id != id }.map { Triple(it.row, it.h, it.item.widget == WidgetType.SEARCH) }
@@ -364,10 +387,10 @@ fun HomeScreen(
 
         // ---- pages (Home screen only) ----
         // Page n holds rows n*fitRows until (n+1)*fitRows. One grid holds every page side by side, so a drag can cross pages.
-        val scroll = remember { Animatable(0f) }
+        val scroll = remember { Animatable(prefs.homePage * pageWpx) }
         // The page position when the item in your hand was picked up; it stays under your finger while pages slide.
         var scroll0 by remember { mutableFloatStateOf(0f) }
-        val usedPages = if (paged) max(1, (usedRows + fitRows - 1) / fitRows) else 1
+        val usedPages = if (paged) maxOf(1, (usedRows + fitRows - 1) / fitRows, prefs.homePages, homePage + 1) else 1
         val pageCount = usedPages + if (paged && (movingId != null || appDrag?.active == true)) 1 else 0
         val pageCountNow by rememberUpdatedState(pageCount)
         LaunchedEffect(paged, usedPages, movingId == null) {
@@ -429,8 +452,19 @@ fun HomeScreen(
         // the screen, and only after the finger has rested there a moment, so a drag along the top row is safe.
         val trashBottomPx = with(density) { (topInset + 60.dp).toPx() }
         val trashSidePx = pageWpx * 0.15f
-        fun inTrash(pos: Offset) = pos.y < trashBottomPx && pos.x > trashSidePx && pos.x < pageWpx - trashSidePx
+        // Dragging an app on a page other than home, the bar at the top splits: the left half takes it to home.
+        val onHomePage by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() == prefs.homePage } }
+        val movingIsWidget = placed.firstOrNull { it.item.id == movingId }?.item?.widget != null
+        val split = dragging && movingId != null && !movingIsWidget && !onHomePage
+        val splitNow by rememberUpdatedState(split)
+        fun inTrash(pos: Offset) = pos.y < trashBottomPx &&
+            (if (splitNow) pos.x >= pageWpx * 0.5f && pos.x < pageWpx * 0.94f else pos.x > trashSidePx && pos.x < pageWpx - trashSidePx)
+        fun inHomeZone(pos: Offset) = splitNow && pos.y < trashBottomPx && pos.x > pageWpx * 0.06f && pos.x < pageWpx * 0.5f
         var trashArmed by remember { mutableStateOf(false) }
+        var homeHot by remember { mutableStateOf(false) }
+        // Right after a jump to home, the finger is still up in the bar: the trash waits until it has left.
+        var trashWait by remember { mutableStateOf(false) }
+        fun sortPages() = vm.layout.sortAppPages(cols) { it.appKey?.let { k -> appsByKey[k]?.label } ?: it.folderName }
         val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
         LaunchedEffect(dragging, folderCarry) {
             trashArmed = false
@@ -439,11 +473,37 @@ fun HomeScreen(
             while (true) {
                 delay(40)
                 val pos = if (folderCarry) appDrag?.pos ?: continue else finger.value
+                if (trashWait) {
+                    if (pos.y > trashBottomPx + 40.dp.toPx()) trashWait = false
+                    since = 0L; trashArmed = false
+                    continue
+                }
                 if (inTrash(pos)) {
                     val now = SystemClock.uptimeMillis()
                     if (since == 0L) since = now
                     if (now - since >= 350L) trashArmed = true
                 } else { since = 0L; trashArmed = false }
+            }
+        }
+        LaunchedEffect(dragging) {
+            homeHot = false
+            if (!dragging) { trashWait = false; return@LaunchedEffect }
+            var since = 0L
+            while (true) {
+                delay(40)
+                if (inHomeZone(finger.value)) {
+                    homeHot = true
+                    val now = SystemClock.uptimeMillis()
+                    if (since == 0L) since = now
+                    if (now - since >= 320L) {
+                        // Held over Home: jump to the home page with the app still in hand.
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        trashWait = true
+                        homeHot = false
+                        since = 0L
+                        scroll.animateTo(prefs.homePage * pageWpx, tween(380, easing = FastOutSlowInEasing))
+                    }
+                } else { since = 0L; homeHot = false }
             }
         }
         // The last item taken off home, for a moment, so it can be brought back.
@@ -506,6 +566,16 @@ fun HomeScreen(
             options.animateTo(if (optionsOpen) 1f else 0f, spring(0.9f, 700f))
         }
         LaunchedEffect(movingId) { if (movingId != null) optionsOpen = false }
+        // The home button or the home gesture, pressed while home is showing: back to the home page.
+        LaunchedEffect(homeKey) {
+            if (homeKey == 0) return@LaunchedEffect
+            optionsOpen = false
+            overviewOpen = false
+            if (paged && movingId == null) {
+                if (homeKey < 0) scroll.snapTo(prefs.homePage * pageWpx)
+                else scroll.animateTo(prefs.homePage * pageWpx, spring(0.9f, Spring.StiffnessMediumLow))
+            }
+        }
         CoversHome(optionsOpen || movingId != null)
 
         // ---- moving state ----
@@ -574,6 +644,26 @@ fun HomeScreen(
 
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
         fun dropAt(id: Long, thenExit: Boolean) {
+            // Let go over Home in the bar: it goes on the home page, in the free spot nearest the top.
+            if (dragging && inHomeZone(finger.value)) {
+                val cur = placedNow.firstOrNull { it.item.id == id }
+                dragging = false
+                val hp = prefs.homePage
+                val spot = vm.layout.nearestFree(0, hp * fitRows, cols, (hp + 1) * fitRows, id, hp * fitRows)
+                if (cur != null && spot != null && vm.layout.moveTo(id, spot.first, spot.second, cols)) {
+                    if (prefs.homeOnly && cur.item.isApp) sortPages()
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onMovingChange(null)
+                    scope.launch {
+                        drag.snapTo(Offset.Zero)
+                        scroll.animateTo(hp * pageWpx, tween(380, easing = FastOutSlowInEasing))
+                    }
+                } else {
+                    android.widget.Toast.makeText(context, tr("No room on the home page"), android.widget.Toast.LENGTH_SHORT).show()
+                    scope.launch { drag.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow)) }
+                }
+                return
+            }
             // Let go on another app or a folder: make a folder, or add to it.
             run {
                 val cur = placedNow.firstOrNull { it.item.id == id } ?: return@run
@@ -618,6 +708,9 @@ fun HomeScreen(
                         val shift = if (moved) basePx(cur.col, cur.row) - basePx(tc, tr) else Offset.Zero
                         drag.snapTo(drag.value + shift + Offset(scroll.value - scroll0, 0f))
                         scroll0 = scroll.value
+                        // Home screen only: an app brought to the home page leaves the other pages in A to Z order.
+                        val hp = prefs.homePage
+                        if (moved && prefs.homeOnly && cur.item.isApp && cur.row / fitRows != hp && tr / fitRows == hp) sortPages()
                     } else if (fitsWith(cur.item.id, tr, cur.h, cur.item.widget == WidgetType.SEARCH) && vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
                         drag.snapTo(drag.value - Offset((tc - cur.col) * cellPx, rowTopPx(tr) - rowTopPx(cur.row)))
                     }
@@ -635,13 +728,17 @@ fun HomeScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                // The home screen steps back a little while the options row is showing.
+                // Holding empty space shrinks home up toward the top, making room for the dock of options below.
                 .graphicsLayer {
                     val o = options.value
-                    val k = 1f - 0.08f * o
+                    val k = 1f - 0.2f * o
                     scaleX = k; scaleY = k
-                    transformOrigin = TransformOrigin(0.5f, 0.35f)
+                    transformOrigin = TransformOrigin(0.5f, 0.04f)
                     translationX = nudge.value
+                    if (o > 0f) {
+                        shape = RoundedCornerShape((34 * o).dp)
+                        clip = true
+                    }
                 }
                 .nestedScroll(nestedScroll)
                 .verticalScroll(rememberScrollState()),
@@ -928,11 +1025,11 @@ fun HomeScreen(
                     delay(40)
                     // A widget stays on its page, so it doesn't turn pages to the right of the first one.
                     val m = movingNow
-                    val widgetStuck = !carrying && m != null && m.item.widget != null && m.row / fitRows == 0
+                    val widgetStuck = !carrying && m != null && m.item.widget != null && m.row / fitRows == prefs.homePage
                     val x = if (carrying) appDrag?.pos?.x ?: continue else finger.value.x
                     var dir = when { x < edge -> -1; x > pageWpx - edge -> 1; else -> 0 }
                     val cur = (scroll.value / pageWpx).roundToInt()
-                    if (dir == 1 && widgetStuck) dir = 0
+                    if (widgetStuck) dir = 0
                     if ((cur + dir) !in 0 until max(pageCountNow, 1)) dir = 0
                     edgeDir = dir
                     if (dir == 0) { since = 0L; turned = false; continue }
@@ -1027,6 +1124,50 @@ fun HomeScreen(
             val hot = overTrash || folderOverTrash
             val bg by animateColorAsState(if (hot) p.accent else p.cardHigh, label = "trash")
             val hotK by animateFloatAsState(if (hot) 1.08f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "trashK")
+            if (split) {
+                // On a page other than home: the left half takes the app to the home page, the right half removes it.
+                val homeBg by animateColorAsState(if (homeHot) p.accent else p.cardHigh, label = "toHome")
+                val homeK by animateFloatAsState(if (homeHot) 1.06f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "toHomeK")
+                Row(
+                    Modifier
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                        .padding(top = 12.dp)
+                        .fillMaxWidth(0.88f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .graphicsLayer { scaleX = homeK; scaleY = homeK }
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(homeBg)
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        DotSprite(Sprites.HOME, if (homeHot) p.onAccent else p.fg, Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("To home", color = if (homeHot) p.onAccent else p.fg, fontSize = 14.sp, maxLines = 1)
+                    }
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .graphicsLayer { scaleX = hotK; scaleY = hotK }
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(bg)
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        val ink = if (hot) p.onAccent else p.fg
+                        DotSprite(TRASH_DOTS, ink, Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (hot) "Let go" else "Remove", color = ink, fontSize = 14.sp, maxLines = 1)
+                    }
+                }
+            } else
             Row(
                 Modifier
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
@@ -1070,7 +1211,7 @@ fun HomeScreen(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = options.value }
-                    .background(Color.Black.copy(alpha = 0.25f))
+                    .background(Color.Black.copy(alpha = 0.35f))
                     .pointerInput(Unit) { detectTapGestures { optionsOpen = false } },
             )
             Column(
@@ -1083,7 +1224,7 @@ fun HomeScreen(
                         translationY = (1f - o) * 60.dp.toPx()
                     }
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 AnimatedVisibility(wallpaperChoice, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -1104,12 +1245,48 @@ fun HomeScreen(
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OptionTile(Sprites.PICTURE, "Wallpapers", wallpaperChoice, Modifier.weight(1f)) { wallpaperChoice = !wallpaperChoice }
                     OptionTile(Sprites.WIDGETS, "Widgets", false, Modifier.weight(1f)) { optionsOpen = false; onAddWidget() }
                     OptionTile(Sprites.GEAR, "Settings", false, Modifier.weight(1f)) { optionsOpen = false; onOpenSettings() }
                 }
             }
+        }
+
+        // After a pinch: every page, small, to pick the home page or add a page.
+        if (overviewOpen && paged) {
+            val count = usedPages
+            PageOverview(
+                vm = vm,
+                placed = placed,
+                cols = cols,
+                rows = fitRows,
+                pageCount = count,
+                homePage = homePage,
+                startPage = (scroll.value / pageWpx).roundToInt(),
+                aspect = (maxWidth / roomH).coerceIn(0.3f, 1.2f),
+                onOpenPage = { k ->
+                    overviewOpen = false
+                    if (k != null) scope.launch { scroll.snapTo(k * pageWpx) }
+                },
+                onSetHome = { k ->
+                    // The home page, with what is on it, moves to this place among the pages.
+                    vm.layout.movePage(homePage, k, count)
+                    prefs.homePages = maxOf(prefs.homePages, count)
+                    prefs.homePage = k
+                    vm.layout.homePage = k
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onAddPage = {
+                    prefs.homePages = count + 1
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
+                onRemovePage = { k ->
+                    vm.layout.removePage(k)
+                    if (k < homePage) { prefs.homePage = homePage - 1; vm.layout.homePage = homePage - 1 }
+                    prefs.homePages = (count - 1).coerceAtLeast(1)
+                },
+            )
         }
     }
 }
@@ -1119,15 +1296,17 @@ private fun OptionTile(sprite: List<String>, label: String, active: Boolean, mod
     val p = LocalPalette.current
     Column(
         modifier
-            .clip(RoundedCornerShape(22.dp))
+            .height(96.dp)
+            .clip(RoundedCornerShape(28.dp))
             .background(if (active) p.fg else p.cardHigh)
             .clickable(onClick = onClick)
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        DotSprite(sprite, if (active) p.bg else p.fg, Modifier.size(22.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(label, color = if (active) p.bg else p.fg, fontSize = 13.sp)
+        DotSprite(sprite, if (active) p.bg else p.fg, Modifier.size(28.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(label, color = if (active) p.bg else p.fg, fontSize = 15.sp)
     }
 }
 
@@ -1145,6 +1324,11 @@ private fun OptionRow(title: String, subtitle: String, onClick: () -> Unit) {
         Text(subtitle, color = p.fg3, fontSize = 12.sp)
     }
 }
+
+/** A small bin in dots, for the remove half of the bar. */
+private val TRASH_DOTS = listOf(
+    "...###...", "#########", ".........", ".#######.", ".#.#.#.#.", ".#.#.#.#.", ".#.#.#.#.", ".#.#.#.#.", "..#####..",
+)
 
 /** How tall a row that holds only a search bar is, against a normal row. */
 private const val SEARCH_ROW = 0.6f
@@ -1248,8 +1432,8 @@ private fun PlacedItem(
         contentAlignment = Alignment.Center,
     ) {
         val prefs = vm.prefs
-        // In Home screen only, pages after the first follow the App drawer name settings.
-        val later = prefs.homeOnly && pl.row >= rows
+        // In Home screen only, pages other than the home page follow the App drawer name settings.
+        val later = prefs.homeOnly && pl.row / rows.coerceAtLeast(1) != prefs.homePage
         val ink = if (later) {
             if (prefs.drawerText == com.monodot.launcher.data.BarIcons.WHITE) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF111111)
         } else LocalLabelColor.current
