@@ -41,6 +41,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
@@ -88,6 +92,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -511,6 +516,12 @@ fun HomeScreen(
         var resizing by remember { mutableStateOf(false) }
         // An item that was just dropped and is still gliding into its new cell.
         var settlingId by remember { mutableStateOf<Long?>(null) }
+        // An item let go over the trash shrinks away before it leaves home.
+        val vanish = remember { Animatable(1f) }
+        var vanishingId by remember { mutableStateOf<Long?>(null) }
+        // Items that show up after home has settled (put back, dropped from the drawer, a new folder) pop in.
+        var homeSettled by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { delay(700); homeSettled = true }
         LaunchedEffect(movingId, moving == null) { if (movingId != null && moving == null) onMovingChange(null) }
         val exitMove by rememberUpdatedState { onMovingChange(null) }
         // A widget added from the list lands on the first page: show that page, wherever home was.
@@ -579,11 +590,20 @@ fun HomeScreen(
                 return
             }
             if (dragging && trashArmed && inTrash(finger.value)) {
-                // Let go over the trash: take it off the home screen.
+                // Let go over the trash: it shrinks away where it is, then leaves the home screen.
                 dragging = false
+                settlingId = id
+                vanishingId = id
                 onMovingChange(null)
-                scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero) }
-                takeOff(id)
+                scope.launch {
+                    vanish.snapTo(1f)
+                    vanish.animateTo(0f, tween(180, easing = FastOutLinearInEasing))
+                    takeOff(id)
+                    drag.snapTo(Offset.Zero)
+                    if (settlingId == id) settlingId = null
+                    vanishingId = null
+                    vanish.snapTo(1f)
+                }
                 return
             }
             dragging = false
@@ -722,6 +742,11 @@ fun HomeScreen(
                                     else -> ({ cellOffset(pl.col, pl.row) + IntOffset(0, if (round) (spreadPx * (shown.h - 1) / 2f).roundToInt() else 0) })
                                 },
                                 lifted = isMoving && (dragging || resizing),
+                                rest = if (paged) basePx(pl.col, pl.row) else Offset(pl.col * cellPx, rowTopPx(pl.row)),
+                                glide = !isMoving && pl.item.id != settlingId,
+                                doomed = (isMoving && overTrash) || pl.item.id == vanishingId,
+                                fade = if (pl.item.id == vanishingId) ({ vanish.value }) else ({ 1f }),
+                                pop = homeSettled,
                                 locked = movingId != null && !isMoving,
                                 onUnlockTap = { exitMove() },
                                 vm = vm,
@@ -770,13 +795,18 @@ fun HomeScreen(
                         if (dragging || resizing) {
                             val (tc, tr) = if (dragging) (dropCell ?: (m.col to m.row)) else m.col to m.row
                             val (tw, th) = if (resizing) (dropSize ?: (m.w to m.h)) else m.w to m.h
+                            // The landing spot slides from cell to cell instead of jumping.
+                            val ghostAt by animateOffsetAsState(basePx(tc, tr), spring(0.85f, Spring.StiffnessMedium), label = "ghost")
+                            val ghostW by animateDpAsState(cell * tw, spring(0.85f, Spring.StiffnessMedium), label = "ghostW")
+                            val ghostH by animateDpAsState(cell * th + spread * (th - 1), spring(0.85f, Spring.StiffnessMedium), label = "ghostH")
+                            val ghostOffset: Density.() -> IntOffset = { IntOffset((ghostAt.x - (if (paged) scroll.value else 0f)).roundToInt(), ghostAt.y.roundToInt()) }
                             val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) && pageAllows(m, tr) &&
                                 fitsWith(m.item.id, tr, th, m.item.widget == WidgetType.SEARCH)
                             val merge = dragging && m.item.isApp &&
                                 vm.layout.occupantAt(tc, tr, cols, m.item.id)?.let { it.isApp || it.isFolder } == true
                             if (merge) Box(
                                 Modifier
-                                    .offset { cellOffset(tc, tr) }
+                                    .offset(ghostOffset)
                                     .size(cell)
                                     .padding(1.dp)
                                     .clip(shape)
@@ -784,8 +814,8 @@ fun HomeScreen(
                                     .border(2.5.dp, p.fg, shape),
                             ) else Box(
                                 Modifier
-                                    .offset { cellOffset(tc, tr) }
-                                    .size(cell * tw, cell * th + spread * (th - 1))
+                                    .offset(ghostOffset)
+                                    .size(ghostW, ghostH)
                                     .padding(3.dp)
                                     .clip(shape)
                                     .background(if (ok) p.fg.copy(alpha = 0.10f) else p.accent.copy(alpha = 0.18f))
@@ -911,7 +941,7 @@ fun HomeScreen(
                     // The first turn comes quickly; staying at the edge turns again a little slower.
                     if (now - since >= (if (turned) 650L else 350L)) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        scroll.animateTo((cur + dir) * pageWpx, tween(280, easing = FastOutSlowInEasing))
+                        scroll.animateTo((cur + dir) * pageWpx, tween(380, easing = FastOutSlowInEasing))
                         turned = true
                         since = SystemClock.uptimeMillis()
                     }
@@ -996,11 +1026,12 @@ fun HomeScreen(
             val trashShown = dragging || folderCarry
             val hot = overTrash || folderOverTrash
             val bg by animateColorAsState(if (hot) p.accent else p.cardHigh, label = "trash")
+            val hotK by animateFloatAsState(if (hot) 1.08f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "trashK")
             Row(
                 Modifier
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .padding(top = 12.dp, start = 16.dp, end = 16.dp)
-                    .graphicsLayer { val k = if (hot) 1.08f else 1f; scaleX = k; scaleY = k }
+                    .graphicsLayer { scaleX = hotK; scaleY = hotK }
                     .clip(RoundedCornerShape(26.dp))
                     .background(bg)
                     .padding(start = 18.dp, end = if (trashShown) 18.dp else 6.dp, top = 6.dp, bottom = 6.dp)
@@ -1148,6 +1179,11 @@ private fun PlacedItem(
     translate: () -> Offset,
     origin: (() -> IntOffset)? = null,
     lifted: Boolean,
+    rest: Offset = Offset.Zero,
+    glide: Boolean = false,
+    doomed: Boolean = false,
+    fade: () -> Float = { 1f },
+    pop: Boolean = false,
     locked: Boolean,
     onUnlockTap: () -> Unit,
     vm: LauncherViewModel,
@@ -1173,6 +1209,12 @@ private fun PlacedItem(
     val holdDrag by rememberUpdatedState(onHoldDrag)
     val holdMenu by rememberUpdatedState(onHoldMenu)
     val holdEnd by rememberUpdatedState(onHoldEnd)
+    // When its cell changes and it isn't the one being dragged, it glides from where it was.
+    val restAnim by animateOffsetAsState(rest, if (glide) spring(0.82f, Spring.StiffnessMediumLow) else snap(), label = "rest")
+    val liftK by animateFloatAsState(if (lifted) 1f else 0f, spring(0.55f, Spring.StiffnessMedium), label = "lift")
+    val doomK by animateFloatAsState(if (doomed) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "doom")
+    val popIn = remember { Animatable(if (pop) 0f else 1f) }
+    LaunchedEffect(Unit) { if (popIn.value < 1f) popIn.animateTo(1f, spring(0.62f, Spring.StiffnessMediumLow)) }
     Box(
         Modifier
             .offset { origin?.invoke() ?: offset }
@@ -1191,12 +1233,15 @@ private fun PlacedItem(
             .graphicsLayer {
                 val local = ((enter() - delay) / (1f - delay)).coerceIn(0f, 1f)
                 val t = translate()
-                alpha = local
-                val s = (0.9f + 0.1f * local) * (if (lifted) 1.04f else 1f)
+                val g = if (glide) restAnim - rest else Offset.Zero
+                val f = fade()
+                val pi = popIn.value
+                alpha = (local * f * (1f - 0.3f * doomK) * pi.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                val s = (0.9f + 0.1f * local) * (1f + 0.06f * liftK) * (1f - 0.12f * doomK) * (0.4f + 0.6f * f) * (0.7f + 0.3f * pi)
                 scaleX = s; scaleY = s
-                translationX = t.x
-                translationY = t.y + (1f - local) * 24.dp.toPx()
-                shadowElevation = if (lifted) 12.dp.toPx() else 0f
+                translationX = t.x + g.x
+                translationY = t.y + g.y + (1f - local) * 24.dp.toPx()
+                shadowElevation = 12.dp.toPx() * liftK.coerceIn(0f, 1f)
             }
             .blockTouches(locked, onUnlockTap)
             .padding(gap),
