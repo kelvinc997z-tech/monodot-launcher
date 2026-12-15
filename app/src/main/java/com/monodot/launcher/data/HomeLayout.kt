@@ -125,15 +125,39 @@ class HomeLayout(private val prefs: Prefs) {
         if (!contains(appKey)) save(items + HomeItem(nextId(), appKey = appKey))
     }
 
-    /** Adds every app in [keys] that isn't on the home screen or in a folder yet, at the end. */
-    fun addMissing(keys: List<String>): Int {
+    /** Adds every app in [keys] that isn't on the home screen or in a folder yet, at the end. Returns the new ids. */
+    fun addMissing(keys: List<String>): List<Long> {
         val there = HashSet<String>()
         items.forEach { it.appKey?.let(there::add); it.apps?.let(there::addAll) }
         var id = nextId()
         val add = keys.filter { it !in there }.map { HomeItem(id++, appKey = it) }
         if (add.isNotEmpty()) save(items + add)
-        return add.size
+        return add.map { it.id }
     }
+
+    /** Takes the apps with these ids off home (widgets and folders stay). */
+    fun removeApps(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        save(items.filterNot { it.isApp && it.id in ids })
+    }
+
+    /**
+     * Ids of the apps that Home screen only added in one go before it kept track of them:
+     * the longest run of back-to-back ids that are all apps, if it's long enough to be that batch.
+     */
+    fun bulkAddedRun(min: Int = 12): Set<Long> {
+        val apps = items.filter { it.isApp }.map { it.id }.sorted()
+        var best = emptyList<Long>()
+        var cur = ArrayList<Long>()
+        for (id in apps) {
+            if (cur.isNotEmpty() && id != cur.last() + 1) cur = ArrayList()
+            cur += id
+            if (cur.size >= best.size) best = cur.toList()
+        }
+        return if (best.size >= min) best.toSet() else emptySet()
+    }
+
+    fun rawJson(): String = prefs.sp.getString(KEY, "[]") ?: "[]"
 
     fun addWidget(type: WidgetType, w: Int, h: Int, appWidgetId: Int = -1, options: Map<String, String> = emptyMap()) {
         save(items + HomeItem(nextId(), widget = type, w = w, h = h, appWidgetId = appWidgetId, options = options))

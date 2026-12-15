@@ -316,13 +316,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** With home screen only on, puts every app that isn't hidden onto the home screen. */
     fun fillHome() {
-        if (!prefs.homeOnly || !layout.isInitialised) return
-        layout.addMissing(apps.filter { it.key !in prefs.hiddenApps }.map { it.key })
+        if (!layout.isInitialised) return
+        fixHomeOnly()
+        if (!prefs.homeOnly) return
+        val ids = layout.addMissing(apps.filter { it.key !in prefs.hiddenApps }.map { it.key })
+        if (ids.isNotEmpty()) prefs.homeOnlyAdded = prefs.homeOnlyAdded + ids.map { it.toString() }
+    }
+
+    /** 3.0.8 didn't note which apps it added, so find that batch once and treat it as added. */
+    private fun fixHomeOnly() {
+        if (prefs.sp.getBoolean("home_only_fix_309", false)) return
+        prefs.sp.edit().putBoolean("home_only_fix_309", true).apply()
+        if (!prefs.sp.contains("home_only")) return
+        val run = layout.bulkAddedRun()
+        if (run.isEmpty()) return
+        prefs.sp.edit().putString("home_backup_309", layout.rawJson()).apply()
+        if (prefs.homeOnly) prefs.homeOnlyAdded = prefs.homeOnlyAdded + run.map { it.toString() }
+        else layout.removeApps(run)
     }
 
     fun setHomeOnly(on: Boolean) {
+        if (on == prefs.homeOnly) return
         prefs.homeOnly = on
-        fillHome()
+        if (on) fillHome() else {
+            layout.removeApps(prefs.homeOnlyAdded.mapNotNull { it.toLongOrNull() }.toSet())
+            prefs.homeOnlyAdded = emptySet()
+        }
     }
 
     /**
