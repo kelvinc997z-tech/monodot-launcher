@@ -820,6 +820,8 @@ private fun PlacedItem(
                 },
                 // A long name may spill into the space below, unless a widget or folder sits right there: then it fits its own cell.
                 modifier = if (roomBelow) Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true) else Modifier,
+                // Beside a widget below, the name may still use the space between the two, keeping a small margin.
+                labelSpill = if (roomBelow) 0.dp else gap * 2 - 2.dp,
                 longPress = false,
                 menuOpen = menu,
                 onMenuDismiss = { menu = false },

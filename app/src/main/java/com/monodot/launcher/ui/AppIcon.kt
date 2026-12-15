@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,7 +104,7 @@ fun AppIcon(app: AppEntry, style: IconStyle, shape: IconShape, size: Dp, modifie
 @Composable
 fun AppLabel(
     text: String, font: LabelFont, sizeSp: Float, modifier: Modifier = Modifier,
-    align: TextAlign = TextAlign.Center, lines: Int = 1,
+    align: TextAlign = TextAlign.Center, lines: Int = 1, spill: Dp = 0.dp,
 ) {
     val p = LocalPalette.current
     if (font == LabelFont.DOTS) {
@@ -122,9 +123,18 @@ fun AppLabel(
         val rows = remember(text, lines, shrink) { dotLines(DotFont.sanitize(text), (cols / shrink).toInt(), lines) }
         // Where the room is short (a widget right below), the whole name gets evenly smaller instead of one line being squashed.
         androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
-            val need = rows.sumOf { DotFont.layout(it).rows.toDouble() } * dot + (rows.size - 1) * pitch * 2
-            val k = if (constraints.hasBoundedHeight && need > 0) (maxHeight.value / need.toFloat()).coerceIn(0.5f, 1f) else 1f
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((pitch * 2 * k).dp)) {
+            // Where room is short, the lines first sit closer together and may use the gap above the widget;
+            // only then does the name get a touch smaller, never by much.
+            val bounded = constraints.hasBoundedHeight
+            val room = maxHeight.value + spill.value
+            val dotsTall = rows.sumOf { DotFont.layout(it).rows.toDouble() }.toFloat() * dot
+            val lineGap = if (bounded && dotsTall + (rows.size - 1) * pitch * 2 > room) pitch else pitch * 2
+            val need = dotsTall + (rows.size - 1) * lineGap
+            val k = if (bounded && need > 0) (room / need).coerceIn(0.85f, 1f) else 1f
+            Column(
+                Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((lineGap * k).dp),
+            ) {
                 rows.forEach { DotMatrixText(it, dotPitch = (dot * k).dp, color = LocalLabelColor.current ?: p.fg) }
             }
         }
@@ -198,6 +208,7 @@ fun AppTile(
     onOpen: (View, Rect) -> Unit,
     labelLines: Int = 1,
     labelHeight: Dp? = null,
+    labelSpill: Dp = 0.dp,
     modifier: Modifier = Modifier,
     // On the home screen the hold is handled outside the tile (pick up, then menu), so the tile only taps.
     longPress: Boolean = true,
@@ -261,7 +272,7 @@ fun AppTile(
                 AppLabel(
                     app.label, labelFont, labelSize,
                     if (labelLines > 1) (if (labelHeight != null) Modifier.fillMaxWidth().heightIn(min = labelHeight) else Modifier.fillMaxWidth()) else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
-                    lines = labelLines,
+                    lines = labelLines, spill = labelSpill,
                 )
             }
         }
