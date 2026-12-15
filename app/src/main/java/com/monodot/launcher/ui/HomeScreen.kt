@@ -548,8 +548,8 @@ fun HomeScreen(
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                     .padding(top = 6.dp, bottom = 10.dp),
-                // The first row sits right under the status bar.
-                verticalArrangement = Arrangement.Top,
+                // The grid sits at the bottom, as before; any spare room stays above it.
+                verticalArrangement = Arrangement.Bottom,
             ) {
                 Box(
                     Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)
