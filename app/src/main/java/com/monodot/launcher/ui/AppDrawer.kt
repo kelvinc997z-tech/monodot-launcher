@@ -227,9 +227,10 @@ fun AppDrawer(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { vm.openWebSearch(query); onLaunched() }.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DotSprite(Sprites.GLOBE, p.fg2, Modifier.size(18.dp))
+                    val ink = LocalLabelColor.current ?: p.fg
+                    DotSprite(Sprites.GLOBE, ink, Modifier.size(18.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text(tr("Search the web for") + " \"$query\"", color = p.fg2, fontSize = 15.sp)
+                    Text(tr("Search the web for") + " \"$query\"", color = ink, fontSize = 15.sp)
                 }
             }
         }

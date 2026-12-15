@@ -211,13 +211,13 @@ fun PixelCropDialog(
                 }
                 // How it will look in dots, with the buttons beside it.
                 Column(
-                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 40.dp),
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 96.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("Drag to move, pinch to zoom", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        val ph = 96.dp
+                        val ph = 84.dp
                         val pw = (ph.value * (cols.toFloat() / rows)).coerceAtMost(180f).dp
                         val img = remember(bmp) { bmp?.asImageBitmap() }
                         Canvas(
@@ -243,7 +243,7 @@ fun PixelCropDialog(
                         }
                         Spacer(Modifier.width(16.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SmallPill(if (swapped) "Show picture" else "Swap dot preview") { swapped = !swapped }
+                            SmallPill(if (swapped) "Show picture" else "Swap preview") { swapped = !swapped }
                             SmallPill("Reset") { scope.launch { cx = 0.5f; cy = 0.5f; zoom = 1f } }
                         }
                     }

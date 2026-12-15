@@ -234,7 +234,7 @@ object I18n {
         "Hide app" to "Sembunyikan aplikasi",
         "Ring" to "Cincin",
         "Tap to change" to "Ketuk untuk ganti",
-        "Swap dot preview" to "Tukar preview dot picture",
+        "Swap preview" to "Tukar preview",
         "Show picture" to "Tampilkan gambar",
         "Bar" to "Batang",
         "Show label" to "Tampilkan label",
