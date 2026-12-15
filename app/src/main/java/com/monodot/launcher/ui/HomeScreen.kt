@@ -474,7 +474,7 @@ fun HomeScreen(
                 delay(40)
                 val pos = if (folderCarry) appDrag?.pos ?: continue else finger.value
                 if (trashWait) {
-                    if (pos.y > trashBottomPx + 40.dp.toPx()) trashWait = false
+                    if (pos.y > trashBottomPx + with(density) { 40.dp.toPx() }) trashWait = false
                     since = 0L; trashArmed = false
                     continue
                 }
