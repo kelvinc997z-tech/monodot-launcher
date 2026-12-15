@@ -977,9 +977,15 @@ private fun PlacedItem(
         contentAlignment = Alignment.Center,
     ) {
         val prefs = vm.prefs
+        // In Home screen only, pages after the first follow the App drawer name settings.
+        val later = prefs.homeOnly && pl.row >= rows
+        val ink = if (later) {
+            if (prefs.drawerText == com.monodot.launcher.data.BarIcons.WHITE) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF111111)
+        } else LocalLabelColor.current
+        androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides ink) {
         if (item.isApp) {
-            val app = vm.appsByKey[item.appKey] ?: return@Box
-            val labels = prefs.homeLabels
+            val app = vm.appsByKey[item.appKey] ?: return@CompositionLocalProvider
+            val labels = if (later) prefs.pagedLabels else prefs.homeLabels
             val homeSize = prefs.homeSizeFor(app.key)
             val homeCols = prefs.homeColumns.coerceIn(3, 6)
             val roomBelow = vm.layout.occupantAt(pl.col, pl.row + 1, homeCols, item.id).let { it == null || it.isApp }
@@ -1010,7 +1016,7 @@ private fun PlacedItem(
                 if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
             }
         } else if (item.isFolder) {
-            FolderTile(item, pl.w, pl.h, cell, vm, onOpen = { onOpenFolder(item.id) })
+            FolderTile(item, pl.w, pl.h, cell, vm, labels = if (later) prefs.pagedLabels else prefs.homeLabels, onOpen = { onOpenFolder(item.id) })
             Box(Modifier.align(Alignment.TopStart)) {
                 MonoMenu(menu, { menu = false }) {
                     MenuItem("Move") { menu = false; onMove() }
@@ -1037,6 +1043,7 @@ private fun PlacedItem(
                     MenuItem("Remove", danger = true) { menu = false; vm.removeHomeItem(item.id) }
                 }
             }
+        }
         }
     }
 }

@@ -72,6 +72,8 @@ class Prefs(context: Context) {
     // Home
     var homeColumns by intPref("home_cols", 4)
     var homeLabels by boolPref("home_labels", false)
+    /** Home screen only: names under apps from page 2 on. Page 1 follows homeLabels. */
+    var pagedLabels by boolPref("paged_labels", true)
     /** Opens apps with a plain Android launch, without the zoom from the icon. */
     var plainLaunch by boolPref("plain_launch", false)
     var accessPause by boolPref("access_pause", true)

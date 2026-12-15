@@ -62,11 +62,10 @@ private fun folderGrid(w: Int, h: Int): Pair<Int, Int> = when {
 
 /** A folder on the home screen: its apps as small icons on a widget-style shape. Big folders open an app with one tap. */
 @Composable
-fun FolderTile(item: HomeItem, w: Int, h: Int, cell: Dp, vm: LauncherViewModel, onOpen: () -> Unit) {
+fun FolderTile(item: HomeItem, w: Int, h: Int, cell: Dp, vm: LauncherViewModel, labels: Boolean = vm.prefs.homeLabels, onOpen: () -> Unit) {
     val prefs = vm.prefs
     val p = LocalPalette.current
     val view = LocalView.current
-    val labels = prefs.homeLabels
     val apps = item.apps.orEmpty().mapNotNull { vm.appsByKey[it] }
     val single = w == 1 && h == 1
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
