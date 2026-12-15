@@ -64,6 +64,7 @@ import com.monodot.launcher.ui.Text
 import com.monodot.launcher.ui.drawDot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -99,12 +100,15 @@ fun PixelCropDialog(
     var zoom by remember { mutableFloatStateOf(start?.zoom ?: 1f) }
     // The widget's own proportions, so the frame matches what home will show.
     val aspect = if (round) 1f else w.toFloat() / h.toFloat()
-    val cols = (w * density).coerceIn(4, 72)
-    val rows = if (round) cols else (h * density).coerceIn(4, 72)
+    // The same grid the widget itself uses: [density] dots along the short side of each cell, so the preview
+    // covers exactly the frame with the same framing.
+    val cols = (w * density).coerceAtLeast(4)
+    val rows = if (round) cols else (h * density).coerceAtLeast(4)
     var dots by remember { mutableStateOf<IntArray?>(null) }
     LaunchedEffect(bmp) {
         val b = bmp ?: return@LaunchedEffect
-        snapshotFlow { PixelArt.Crop(cx, cy, zoom) }.collectLatest { c ->
+        // Live while you drag: each new position waits for the one being worked out, never cancels it.
+        snapshotFlow { PixelArt.Crop(cx, cy, zoom) }.conflate().collect { c ->
             dots = withContext(Dispatchers.Default) { PixelArt.dotsFrom(b, cols, rows, c) }
         }
     }
@@ -207,13 +211,13 @@ fun PixelCropDialog(
                 }
                 // How it will look in dots, with the buttons beside it.
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 40.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("Drag to move, pinch to zoom", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        val ph = 110.dp
+                        val ph = 96.dp
                         val pw = (ph.value * (cols.toFloat() / rows)).coerceAtMost(180f).dp
                         val img = remember(bmp) { bmp?.asImageBitmap() }
                         Canvas(
