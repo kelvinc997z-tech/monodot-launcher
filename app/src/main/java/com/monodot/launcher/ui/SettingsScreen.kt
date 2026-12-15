@@ -429,7 +429,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { ActionRow("Setup guide", "Go through the first steps again", onClick = onOpenGuide) }
+            item { ActionRow("Setup", "Choose the first options again", onClick = onOpenGuide) }
             item { Text("Monodot 3.0.24", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }

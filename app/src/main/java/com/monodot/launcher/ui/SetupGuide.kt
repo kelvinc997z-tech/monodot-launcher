@@ -81,7 +81,7 @@ private val CHECK = listOf(
     ".........", "........#", ".......##", "#.....##.", "##...##..", ".##.##...", "..###....", "...#.....", ".........",
 )
 
-private const val STEPS = 4
+private const val STEPS = 3
 
 /**
  * The first-run guide: a welcome, making Monodot the home app, picking how apps are found, and a few things worth knowing.
@@ -102,12 +102,6 @@ fun SetupGuide(vm: LauncherViewModel, isDefault: Boolean, onSetDefault: () -> Un
     }
     BackHandler(enabled = true) { if (step > 0) go(step - 1) }
 
-    // Once Monodot becomes the home app on that step, move on by itself.
-    var wasDefault by remember { mutableStateOf(isDefault) }
-    LaunchedEffect(isDefault) {
-        if (isDefault && !wasDefault && step == 1) { delay(900); if (step == 1) go(2) }
-        wasDefault = isDefault
-    }
 
     Box(
         Modifier
@@ -157,12 +151,12 @@ fun SetupGuide(vm: LauncherViewModel, isDefault: Boolean, onSetDefault: () -> Un
             ) { s ->
                 when (s) {
                     0 -> WelcomeStep { go(1) }
-                    1 -> HomeAppStep(isDefault, onSetDefault, onNext = { go(2) })
-                    2 -> ModeStep(homeOnly, { homeOnly = it; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }) {
+                    1 -> ModeStep(homeOnly, { homeOnly = it; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }) {
                         vm.setHomeOnly(homeOnly)
-                        go(3)
+                        go(2)
                     }
-                    else -> DoneStep(homeOnly = prefs.homeOnly, onFinish = onFinish)
+                    // Last, and up to them: making Monodot the home app.
+                    else -> HomeAppStep(isDefault, onSetDefault, onFinish = onFinish)
                 }
             }
         }
@@ -201,14 +195,11 @@ private fun WelcomeStep(onNext: () -> Unit) {
         Spacer(Modifier.weight(1f))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cols = remember { DotFont.layout("MONODOT").columns.coerceAtLeast(1) }
-            val pitch = min(maxWidth.value / cols, 8f).dp
-            DotMatrixText(
-                "MONODOT", dotPitch = pitch, color = p.fg, offColor = p.dotOff,
-                animate = true, introKey = 1, durationMillis = 1300,
-            )
+            val pitch = min(maxWidth.value / cols, 5f).dp
+            DotMatrixText("MONODOT", dotPitch = pitch, color = p.fg, animate = true, introKey = 1, durationMillis = 900)
         }
         Spacer(Modifier.height(36.dp))
-        StepTitle(null, "A calm home screen, made of dots", "Two quick choices, and your phone is ready.", first = 4)
+        StepTitle(null, "Set up Monodot", "Two quick choices to get your home screen ready.", first = 4)
         Spacer(Modifier.weight(1.3f))
         PillButton("Get started", Modifier.fillMaxWidth().reveal(8), onClick = onNext)
         Spacer(Modifier.height(20.dp))
@@ -216,11 +207,11 @@ private fun WelcomeStep(onNext: () -> Unit) {
 }
 
 @Composable
-private fun HomeAppStep(isDefault: Boolean, onSetDefault: () -> Unit, onNext: () -> Unit) {
+private fun HomeAppStep(isDefault: Boolean, onSetDefault: () -> Unit, onFinish: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(12.dp))
-        StepTitle("01", "Make Monodot your home screen", "Then the home button and swiping up from the bottom bring you back here.")
+        StepTitle("02", "Make Monodot your home screen", "Optional. The home button will then bring you here. You can also do this later in Settings.")
         Box(Modifier.weight(1f).fillMaxWidth().reveal(3), contentAlignment = Alignment.Center) {
             HomeBeacon(isDefault, Modifier.size(220.dp))
         }
@@ -234,11 +225,11 @@ private fun HomeAppStep(isDefault: Boolean, onSetDefault: () -> Unit, onNext: ()
                 Spacer(Modifier.width(8.dp))
                 Text("Monodot is your home app", color = p.fg, fontSize = 15.sp)
             }
-            PillButton("Next", Modifier.fillMaxWidth(), onClick = onNext)
+            PillButton("Done", Modifier.fillMaxWidth(), onClick = onFinish)
         } else {
-            PillButton("Set as home screen", Modifier.fillMaxWidth().reveal(4), onClick = onSetDefault)
+            PillButton("Set it now", Modifier.fillMaxWidth().reveal(4), onClick = onSetDefault)
             Spacer(Modifier.height(10.dp))
-            PillButton("Later", Modifier.fillMaxWidth().reveal(5), primary = false, onClick = onNext)
+            PillButton("Not now", Modifier.fillMaxWidth().reveal(5), primary = false, onClick = onFinish)
         }
         Spacer(Modifier.height(20.dp))
     }
@@ -248,7 +239,7 @@ private fun HomeAppStep(isDefault: Boolean, onSetDefault: () -> Unit, onNext: ()
 private fun ModeStep(homeOnly: Boolean, onPick: (Boolean) -> Unit, onNext: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(12.dp))
-        StepTitle("02", "How do you want to find your apps?", "You can change this any time in Settings.")
+        StepTitle("01", "How do you want to find your apps?", "You can change this any time in Settings.")
         Spacer(Modifier.height(24.dp))
         Row(
             Modifier.weight(1f).fillMaxWidth().reveal(3),
@@ -303,37 +294,6 @@ private fun ModeCard(homeOnly: Boolean, selected: Boolean, title: String, body: 
     }
 }
 
-@Composable
-private fun DoneStep(homeOnly: Boolean, onFinish: () -> Unit) {
-    val p = LocalPalette.current
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { DoneMark(Modifier.size(96.dp)) }
-        Spacer(Modifier.height(24.dp))
-        StepTitle(null, "You're all set", "A few things worth knowing:", first = 2)
-        Spacer(Modifier.height(22.dp))
-        Tip(Sprites.SWIPE, if (homeOnly) "Swipe up to search your apps" else "Swipe up to see all your apps", 5)
-        Tip(Sprites.APPS, "Hold an app or widget to move it. Drag it to the top to remove it.", 6)
-        Tip(Sprites.GEAR, "Hold an empty spot on home for widgets and Settings", 7)
-        Spacer(Modifier.weight(1f))
-        PillButton("Start using Monodot", Modifier.fillMaxWidth().reveal(9), onClick = onFinish)
-        Spacer(Modifier.height(20.dp))
-    }
-}
-
-@Composable
-private fun Tip(sprite: List<String>, text: String, order: Int) {
-    val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).reveal(order), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(p.cardHigh),
-            contentAlignment = Alignment.Center,
-        ) { DotSprite(sprite, p.fg, Modifier.size(20.dp)) }
-        Spacer(Modifier.width(14.dp))
-        Text(text, color = p.fg, fontSize = 15.sp, lineHeight = 20.sp)
-    }
-}
-
 // ---- drawings ----
 
 private fun ease(x: Float, a: Float, b: Float): Float = FastOutSlowInEasing.transform(((x - a) / (b - a)).coerceIn(0f, 1f))
@@ -343,7 +303,7 @@ private fun ease(x: Float, a: Float, b: Float): Float = FastOutSlowInEasing.tran
 private fun DotField(modifier: Modifier) {
     val p = LocalPalette.current
     val t = rememberInfiniteTransition(label = "field")
-    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(7000, easing = LinearEasing)), label = "wave")
+    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(10000, easing = LinearEasing)), label = "wave")
     val shape = LocalDotShape.current
     Canvas(modifier) {
         val pitch = 22.dp.toPx()
@@ -356,8 +316,8 @@ private fun DotField(modifier: Modifier) {
             while (x < size.width) {
                 val d = kotlin.math.abs(x + y - front)
                 val glow = (1f - d / 260f).coerceIn(0f, 1f)
-                val a = 0.045f + 0.11f * glow * glow
-                drawDot(shape, p.fg.copy(alpha = a), Offset(x, y), r * (1f + 0.5f * glow))
+                val a = 0.04f + 0.05f * glow * glow
+                drawDot(shape, p.fg.copy(alpha = a), Offset(x, y), r)
                 x += pitch
             }
             y += pitch
@@ -371,7 +331,7 @@ private fun HomeBeacon(done: Boolean, modifier: Modifier) {
     val p = LocalPalette.current
     val shape = LocalDotShape.current
     val t = rememberInfiniteTransition(label = "beacon")
-    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "ring")
+    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3400, easing = LinearEasing)), label = "ring")
     val calm by animateFloatAsState(if (done) 0f else 1f, tween(600), label = "calm")
     val swap by animateFloatAsState(if (done) 1f else 0f, spring(0.6f, Spring.StiffnessMediumLow), label = "swap")
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -379,11 +339,11 @@ private fun HomeBeacon(done: Boolean, modifier: Modifier) {
             val c = center
             val inner = size.minDimension * 0.26f
             val outer = size.minDimension * 0.5f
-            for (k in 0 until 3) {
-                val f = (phase + k / 3f) % 1f
+            for (k in 0 until 2) {
+                val f = (phase + k / 2f) % 1f
                 val rad = inner + (outer - inner) * f
                 val n = (rad / 7.dp.toPx()).toInt().coerceAtLeast(12)
-                val a = (1f - f) * 0.5f * calm
+                val a = (1f - f) * 0.3f * calm
                 if (a <= 0.01f) continue
                 for (i in 0 until n) {
                     val ang = 2 * PI * i / n
@@ -407,34 +367,6 @@ private fun HomeBeacon(done: Boolean, modifier: Modifier) {
             DotSprite(Sprites.HOME, p.fg, Modifier.size(46.dp).graphicsLayer { alpha = 1f - swap; val s = 1f - 0.3f * swap; scaleX = s; scaleY = s })
             DotSprite(CHECK, p.fg, Modifier.size(46.dp).graphicsLayer { alpha = swap; val s = 0.6f + 0.4f * swap; scaleX = s; scaleY = s })
         }
-    }
-}
-
-/** A ring of dots that fills around, then a check. */
-@Composable
-private fun DoneMark(modifier: Modifier) {
-    val p = LocalPalette.current
-    val shape = LocalDotShape.current
-    val fill = remember { Animatable(0f) }
-    val check = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(150)
-        fill.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
-        check.animateTo(1f, spring(0.55f, Spring.StiffnessMediumLow))
-    }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val n = 28
-            val rad = size.minDimension / 2f - 3.dp.toPx()
-            for (i in 0 until n) {
-                val ang = 2 * PI * i / n - PI / 2
-                val lit = ((fill.value * n) - i).coerceIn(0f, 1f)
-                val at = Offset(center.x + rad * cos(ang).toFloat(), center.y + rad * sin(ang).toFloat())
-                drawDot(shape, p.dotOff, at, 2.4.dp.toPx())
-                if (lit > 0f) drawDot(shape, p.fg.copy(alpha = lit), at, 2.4.dp.toPx() * (0.6f + 0.4f * lit))
-            }
-        }
-        DotSprite(CHECK, p.fg, Modifier.size(38.dp).graphicsLayer { alpha = check.value.coerceIn(0f, 1f); val s = 0.5f + 0.5f * check.value; scaleX = s; scaleY = s })
     }
 }
 
