@@ -108,6 +108,8 @@ fun PixelCropDialog(
             dots = withContext(Dispatchers.Default) { PixelArt.dotsFrom(b, cols, rows, c) }
         }
     }
+    // Swapped: the big frame shows the dots and the small preview shows the picture. Moving and zooming work in both.
+    var swapped by remember { mutableStateOf(false) }
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
 
@@ -171,7 +173,10 @@ fun PixelCropDialog(
                         val fh = fw / aspect
                         val frame = Rect(Offset((size.width - fw) / 2f, (size.height - fh) / 2f), Size(fw, fh))
                         val b = bmp
-                        if (img != null && b != null) {
+                        if (swapped) {
+                            drawRect(Color(0xFF141414), frame.topLeft, frame.size)
+                            dots?.let { drawDotGrid(it, cols, rows, round, mono, shape, frame, a) }
+                        } else if (img != null && b != null) {
                             val t = PixelArt.cropTransform(fw, fh, b.width.toFloat(), b.height.toFloat(), PixelArt.Crop(cx, cy, zoom))
                             drawImage(
                                 img,
@@ -200,59 +205,85 @@ fun PixelCropDialog(
                         }
                     }
                 }
-                // How it will look in dots.
+                // How it will look in dots, with the buttons beside it.
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Preview", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+                    Text("Drag to move, pinch to zoom", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
-                    val ph = 120.dp
-                    val pw = (ph.value * (cols.toFloat() / rows)).coerceAtMost(300f).dp
-                    Canvas(
-                        Modifier
-                            .size(pw, pw * (rows.toFloat() / cols))
-                            .clip(if (round) CircleShape else RoundedCornerShape(18.dp))
-                            .background(Color(0xFF141414)),
-                    ) {
-                        val d = dots ?: return@Canvas
-                        val pitch = min(size.width / cols, size.height / rows)
-                        val ox = (size.width - pitch * cols) / 2f
-                        val oy = (size.height - pitch * rows) / 2f
-                        val rad = pitch * 0.42f
-                        for (r in 0 until rows) for (c in 0 until cols) {
-                            val argb = d.getOrNull(r * cols + c) ?: continue
-                            val al = (argb ushr 24) / 255f
-                            if (al < 0.12f) continue
-                            val at = Offset(ox + c * pitch + pitch / 2f, oy + r * pitch + pitch / 2f)
-                            if (round) {
-                                val dx = at.x - size.width / 2f; val dy = at.y - size.height / 2f
-                                val lim = size.width / 2f - rad
-                                if (dx * dx + dy * dy > lim * lim) continue
-                            }
-                            if (mono) {
-                                val lum = (0.2126f * ((argb shr 16) and 0xFF) + 0.7152f * ((argb shr 8) and 0xFF) + 0.0722f * (argb and 0xFF)) / 255f
-                                if (lum < 0.08f) continue
-                                drawDot(shape, Color.White.copy(alpha = al), at, rad * (0.35f + 0.65f * lum))
-                            } else drawDot(shape, Color(argb), at, rad)
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Text("Drag to move, pinch to zoom", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(
-                            "Reset", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
-                                .clickable { scope.launch { cx = 0.5f; cy = 0.5f; zoom = 1f } }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+                        val ph = 110.dp
+                        val pw = (ph.value * (cols.toFloat() / rows)).coerceAtMost(180f).dp
+                        val img = remember(bmp) { bmp?.asImageBitmap() }
+                        Canvas(
+                            Modifier
+                                .size(pw, pw * (rows.toFloat() / cols))
+                                .clip(if (round) CircleShape else RoundedCornerShape(18.dp))
+                                .background(Color(0xFF141414)),
+                        ) {
+                            val area = Rect(Offset.Zero, size)
+                            val b = bmp
+                            if (swapped) {
+                                if (img != null && b != null) {
+                                    val t = PixelArt.cropTransform(size.width, size.height, b.width.toFloat(), b.height.toFloat(), PixelArt.Crop(cx, cy, zoom))
+                                    drawImage(
+                                        img,
+                                        srcOffset = IntOffset.Zero,
+                                        srcSize = IntSize(b.width, b.height),
+                                        dstOffset = IntOffset(t[1].roundToInt(), t[2].roundToInt()),
+                                        dstSize = IntSize((b.width * t[0]).roundToInt(), (b.height * t[0]).roundToInt()),
+                                    )
+                                }
+                            } else dots?.let { drawDotGrid(it, cols, rows, round, mono, shape, area, 1f) }
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SmallPill(if (swapped) "Show picture" else "Swap dot preview") { swapped = !swapped }
+                            SmallPill("Reset") { scope.launch { cx = 0.5f; cy = 0.5f; zoom = 1f } }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SmallPill(text: String, onClick: () -> Unit) {
+    Text(
+        text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+/** The dots of the crop, drawn into [area]. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDotGrid(
+    d: IntArray, cols: Int, rows: Int, round: Boolean, mono: Boolean, shape: com.monodot.launcher.data.DotShape, area: Rect, alpha: Float,
+) {
+    val pitch = min(area.width / cols, area.height / rows)
+    val ox = area.left + (area.width - pitch * cols) / 2f
+    val oy = area.top + (area.height - pitch * rows) / 2f
+    val rad = pitch * 0.42f
+    for (r in 0 until rows) for (c in 0 until cols) {
+        val argb = d.getOrNull(r * cols + c) ?: continue
+        val al = (argb ushr 24) / 255f
+        if (al < 0.12f) continue
+        val at = Offset(ox + c * pitch + pitch / 2f, oy + r * pitch + pitch / 2f)
+        if (round) {
+            val dx = at.x - area.center.x; val dy = at.y - area.center.y
+            val lim = area.width / 2f - rad
+            if (dx * dx + dy * dy > lim * lim) continue
+        }
+        if (mono) {
+            val lum = (0.2126f * ((argb shr 16) and 0xFF) + 0.7152f * ((argb shr 8) and 0xFF) + 0.0722f * (argb and 0xFF)) / 255f
+            if (lum < 0.08f) continue
+            drawDot(shape, Color.White.copy(alpha = al * alpha), at, rad * (0.35f + 0.65f * lum))
+        } else drawDot(shape, Color(argb).copy(alpha = Color(argb).alpha * alpha), at, rad)
     }
 }
 
