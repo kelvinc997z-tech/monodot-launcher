@@ -187,6 +187,16 @@ private fun Modifier.holdToMove(
     }
 }
 
+/** How far the current touch on home has gone, so a sideways swipe never counts as a swipe up or down. */
+object HomeTouch {
+    var startX = 0f
+    var startY = 0f
+    var dx = 0f
+    var dy = 0f
+    /** More sideways than up or down. */
+    val sideways: Boolean get() = kotlin.math.abs(dx) > kotlin.math.abs(dy)
+}
+
 /**
  * The home screen: a free grid where apps (1×1) and widgets (any size) sit wherever you put them.
  * Hold an item for its menu; "Move" lets you drag it and resize it from the corner.
@@ -235,6 +245,9 @@ fun HomeScreen(
                     while (true) {
                         val ev = awaitPointerEvent(PointerEventPass.Initial)
                         val c = ev.changes.firstOrNull { it.pressed } ?: continue
+                        if (!c.previousPressed) { HomeTouch.startX = c.position.x; HomeTouch.startY = c.position.y }
+                        HomeTouch.dx = c.position.x - HomeTouch.startX
+                        HomeTouch.dy = c.position.y - HomeTouch.startY
                         finger.value = c.position
                     }
                 }

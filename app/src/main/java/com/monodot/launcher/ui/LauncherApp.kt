@@ -199,6 +199,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 if (fired) return available
                 // With Home screen only there is no drawer, so swiping up for it does nothing.
                 val upOpensDrawer = (prefs.swipeUp == SwipeAction.DRAWER && !prefs.homeOnly) || prefs.swipeUp == SwipeAction.SEARCH
+                // A swipe that is more sideways than up or down opens nothing.
+                if (!draggingDrawer && HomeTouch.sideways) return available
                 if (dy < 0f && upOpensDrawer) {
                     draggingDrawer = true
                     dragDrawer(-dy / heightPx)
@@ -228,6 +230,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                     settleDrawer(available.y)
                     return available
                 }
+                if (HomeTouch.sideways) return Velocity.Zero
                 if (d > swipeThreshold || available.y > 1500f) runSwipe(prefs.swipeDown)
                 else if (u > swipeThreshold || available.y < -1500f) runSwipe(prefs.swipeUp)
                 return Velocity.Zero
