@@ -37,6 +37,42 @@ import kotlin.math.roundToInt
 class DotFrames(val cols: Int, val rows: Int, val frames: List<IntArray>, val delays: IntArray)
 
 object PixelArt {
+    /**
+     * Which part of the picture shows: the point at the middle of the frame, as a share of the picture's
+     * width and height, and how far it is zoomed in past just covering the frame.
+     */
+    data class Crop(val cx: Float, val cy: Float, val zoom: Float) {
+        fun save(): String = String.format(java.util.Locale.US, "%.4f,%.4f,%.3f", cx, cy, zoom)
+        companion object {
+            fun parse(s: String): Crop? {
+                val v = s.split(',').mapNotNull { it.trim().toFloatOrNull() }
+                return if (v.size == 3) Crop(v[0], v[1], v[2].coerceIn(1f, 8f)) else null
+            }
+        }
+    }
+
+    /** Scale and offset that show [crop] of a srcW x srcH picture in a frame of frameW x frameH, kept inside the picture. */
+    fun cropTransform(frameW: Float, frameH: Float, srcW: Float, srcH: Float, crop: Crop): FloatArray {
+        val s = max(frameW / srcW, frameH / srcH) * crop.zoom
+        val hx = frameW / (2f * srcW * s)
+        val hy = frameH / (2f * srcH * s)
+        val cx = if (hx >= 0.5f) 0.5f else crop.cx.coerceIn(hx, 1f - hx)
+        val cy = if (hy >= 0.5f) 0.5f else crop.cy.coerceIn(hy, 1f - hy)
+        return floatArrayOf(s, frameW / 2f - cx * srcW * s, frameH / 2f - cy * srcH * s)
+    }
+
+    /** Dots for a picture already in memory, for the live preview while cropping. */
+    fun dotsFrom(bmp: Bitmap, cols: Int, rows: Int, crop: Crop): IntArray {
+        val work = Bitmap.createBitmap(max(1, cols * 4), max(1, rows * 4), Bitmap.Config.ARGB_8888)
+        val canvas = ACanvas(work)
+        val t = cropTransform(work.width.toFloat(), work.height.toFloat(), bmp.width.toFloat(), bmp.height.toFloat(), crop)
+        canvas.translate(t[1], t[2]); canvas.scale(t[0], t[0])
+        canvas.drawBitmap(bmp, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        val out = average(work, cols, rows)
+        work.recycle()
+        return out
+    }
+
     private fun dir(context: Context) = File(context.filesDir, "pixel").apply { mkdirs() }
 
     /** Copies the chosen picture into the launcher's own storage, so it keeps working if the original moves. */
@@ -65,7 +101,7 @@ object PixelArt {
      * ~70 ms (up to 120 frames); other pictures give one frame.
      */
     @Suppress("DEPRECATION")
-    fun decode(path: String, cols: Int, rows: Int, stretch: Boolean = false): DotFrames? = runCatching {
+    fun decode(path: String, cols: Int, rows: Int, stretch: Boolean = false, crop: Crop? = null): DotFrames? = runCatching {
         val work = Bitmap.createBitmap(max(1, cols * 6), max(1, rows * 6), Bitmap.Config.ARGB_8888)
         val canvas = ACanvas(work)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -75,6 +111,10 @@ object PixelArt {
         // Scale x, scale y, then the offset. Stretch fits the whole picture to the grid;
         // crop scales it evenly to cover the grid and centres it.
         fun cropScale(srcW: Int, srcH: Int): FloatArray {
+            if (crop != null) {
+                val t = cropTransform(work.width.toFloat(), work.height.toFloat(), srcW.toFloat(), srcH.toFloat(), crop)
+                return floatArrayOf(t[0], t[0], t[1], t[2])
+            }
             if (stretch) return floatArrayOf(work.width / srcW.toFloat(), work.height / srcH.toFloat(), 0f, 0f)
             val s = max(work.width / srcW.toFloat(), work.height / srcH.toFloat())
             return floatArrayOf(s, s, (work.width - srcW * s) / 2f, (work.height - srcH * s) / 2f)
@@ -144,7 +184,7 @@ object PixelArt {
  * following brightness, instead of the picture's own colours.
  */
 @Composable
-fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false, stretch: Boolean = true, bright: Float = 1f) {
+fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play: Boolean, focus: Boolean = false, stretch: Boolean = true, bright: Float = 1f, crop: PixelArt.Crop? = null) {
     // Fill the whole frame: the grid follows the widget's real width and height, so the picture
     // reaches the edges with only a thin rim instead of a thick border on one side.
     BoxWithConstraints(Modifier.fillMaxSize().padding(2.dp)) {
@@ -152,16 +192,16 @@ fun PixelWidget(path: String?, w: Int, h: Int, density: Int, mono: Boolean, play
         val step = shortPx / (min(w, h) * density).coerceAtLeast(4)
         val cols = (constraints.maxWidth / step).toInt().coerceAtLeast(4)
         val rows = (constraints.maxHeight / step).toInt().coerceAtLeast(4)
-        PixelGrid(path, cols, rows, mono, play, focus, stretch, frame = LocalFrameShape.current, bright = bright)
+        PixelGrid(path, cols, rows, mono, play, focus, stretch, frame = LocalFrameShape.current, bright = bright, crop = crop)
     }
 }
 
 @Composable
-private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: Boolean, focus: Boolean, stretch: Boolean, frame: androidx.compose.ui.graphics.Shape?, bright: Float = 1f) {
+private fun PixelGrid(path: String?, cols: Int, rows: Int, mono: Boolean, play: Boolean, focus: Boolean, stretch: Boolean, frame: androidx.compose.ui.graphics.Shape?, bright: Float = 1f, crop: PixelArt.Crop? = null) {
     val p = LocalPalette.current
     val shape = LocalDotShape.current
-    val frames by produceState<DotFrames?>(null, path, cols, rows, stretch) {
-        value = if (path == null) null else withContext(Dispatchers.Default) { PixelArt.decode(path, cols, rows, stretch) }
+    val frames by produceState<DotFrames?>(null, path, cols, rows, stretch, crop) {
+        value = if (path == null) null else withContext(Dispatchers.Default) { PixelArt.decode(path, cols, rows, stretch, crop) }
     }
     var index by remember { mutableIntStateOf(0) }
     val f = frames

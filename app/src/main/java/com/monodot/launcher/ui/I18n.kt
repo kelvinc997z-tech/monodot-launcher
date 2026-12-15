@@ -380,6 +380,11 @@ object I18n {
         "Start using Monodot" to "Mulai pakai Monodot",
         "Setup guide" to "Panduan awal",
         "Go through the first steps again" to "Ulangi langkah awal",
+        "Adjust crop" to "Atur potongan gambar",
+        "Adjust picture" to "Atur gambar",
+        "Preview" to "Pratinjau",
+        "Drag to move, pinch to zoom" to "Geser untuk memindahkan, cubit untuk memperbesar",
+        "Reset" to "Atur ulang",
     )
 }
 

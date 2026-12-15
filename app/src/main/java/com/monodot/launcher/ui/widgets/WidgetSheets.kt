@@ -123,16 +123,43 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                 WidgetType.SHORTCUT -> ChoiceRow("Opens", SHORTCUT_PANELS, live.opt("panel", "wifi")) { set("panel", it) }
                 WidgetType.PIXEL -> {
                     val context = LocalContext.current
+                    // A new picture waits in the crop screen until it's confirmed; adjusting keeps the current one.
+                    var cropping by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
                     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                         if (uri != null) scope.launch {
-                            val old = live.opt("img", "")
                             val path = PixelArt.import(context, uri, live.id)
-                            if (path != null) { set("img", path); PixelArt.delete(old) }
+                            if (path != null) cropping = path to true
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     PillButton(if (live.opt("img", "").isBlank()) "Choose a picture or GIF" else "Change picture", Modifier.fillMaxWidth()) {
                         pick.launch("image/*")
+                    }
+                    if (live.opt("img", "").isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        PillButton("Adjust crop", Modifier.fillMaxWidth(), primary = false) { cropping = live.opt("img", "") to false }
+                    }
+                    cropping?.let { (path, isNew) ->
+                        val dots = (live.opt("dots", "14").toIntOrNull() ?: 14).coerceIn(8, 36)
+                        PixelCropDialog(
+                            path = path,
+                            w = live.w, h = live.h,
+                            round = widgetShape(live, live.w, live.h) == androidx.compose.foundation.shape.CircleShape,
+                            density = dots,
+                            mono = live.opt("mono", "0") == "1",
+                            start = if (isNew) null else PixelArt.Crop.parse(live.opt("crop", "")),
+                            onDone = { crop ->
+                                val old = live.opt("img", "")
+                                set("crop", crop.save())
+                                set("fit", "crop")
+                                if (isNew) { set("img", path); if (old != path) PixelArt.delete(old) }
+                                cropping = null
+                            },
+                            onCancel = {
+                                if (isNew) PixelArt.delete(path)
+                                cropping = null
+                            },
+                        )
                     }
                     // Dots across one home screen cell, from big and bold up to 36x36 like the icons.
                     val dots = (live.opt("dots", "14").toIntOrNull() ?: 14).coerceIn(8, 36)

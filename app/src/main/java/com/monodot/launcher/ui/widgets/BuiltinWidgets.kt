@@ -348,6 +348,7 @@ private fun BuiltinWidgetBody(
                     focus = false,
                     stretch = item.opt("fit", "stretch") == "stretch",
                     bright = (item.opt("bright", "100").toIntOrNull() ?: 100).coerceIn(50, 200) / 100f,
+                    crop = if (item.opt("fit", "stretch") == "crop") PixelArt.Crop.parse(item.opt("crop", "")) else null,
                 )
             }
         }
