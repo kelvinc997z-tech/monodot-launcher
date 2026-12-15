@@ -120,8 +120,13 @@ fun AppLabel(
         // CJK uses a finer, taller grid so each character keeps its strokes; about 1.7x the height of capitals.
         val dot = if (wide) pitch * 0.72f else pitch
         val rows = remember(text, lines, shrink) { dotLines(DotFont.sanitize(text), (cols / shrink).toInt(), lines) }
-        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((pitch * 2).dp)) {
-            rows.forEach { DotMatrixText(it, dotPitch = dot.dp, color = LocalLabelColor.current ?: p.fg) }
+        // Where the room is short (a widget right below), the whole name gets evenly smaller instead of one line being squashed.
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
+            val need = rows.sumOf { DotFont.layout(it).rows.toDouble() } * dot + (rows.size - 1) * pitch * 2
+            val k = if (constraints.hasBoundedHeight && need > 0) (maxHeight.value / need.toFloat()).coerceIn(0.5f, 1f) else 1f
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((pitch * 2 * k).dp)) {
+                rows.forEach { DotMatrixText(it, dotPitch = (dot * k).dp, color = LocalLabelColor.current ?: p.fg) }
+            }
         }
     } else {
         val family = font.family()

@@ -806,6 +806,8 @@ private fun PlacedItem(
             val app = vm.appsByKey[item.appKey] ?: return@Box
             val labels = prefs.homeLabels
             val homeSize = prefs.homeSizeFor(app.key)
+            val homeCols = prefs.homeColumns.coerceIn(3, 6)
+            val roomBelow = vm.layout.occupantAt(pl.col, pl.row + 1, homeCols, item.id).let { it == null || it.isApp }
             val iconSize = (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp)
             AppTile(
                 app = app, iconSize = iconSize, style = prefs.iconStyle, shape = prefs.iconShape,
@@ -816,8 +818,8 @@ private fun PlacedItem(
                 labelHeight = homeSize.let { sz ->
                     if (prefs.labelFont == com.monodot.launcher.data.LabelFont.DOTS) ((sz / 9f).coerceIn(1.1f, 2.4f) * 16f).dp else (sz * 2.35f).dp
                 },
-                // A tile a little taller than its cell spills into the gap rather than squeezing its name smaller.
-                modifier = Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true),
+                // A long name may spill into the space below, unless a widget or folder sits right there: then it fits its own cell.
+                modifier = if (roomBelow) Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true) else Modifier,
                 longPress = false,
                 menuOpen = menu,
                 onMenuDismiss = { menu = false },
