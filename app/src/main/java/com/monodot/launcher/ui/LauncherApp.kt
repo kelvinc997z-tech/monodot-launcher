@@ -173,7 +173,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
 
     fun runSwipe(action: SwipeAction) {
         when (action) {
-            SwipeAction.DRAWER -> openDrawer()
+            SwipeAction.DRAWER -> openDrawer(focus = prefs.homeOnly)
             SwipeAction.SEARCH -> openDrawer(focus = true)
             SwipeAction.NOTIFICATIONS -> StatusBar.expandNotifications(context)
             SwipeAction.QUICK_SETTINGS -> StatusBar.expandQuickSettings(context)
@@ -223,7 +223,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 reset()
                 if (wasFired) return available
                 if (wasDragging) {
-                    if (prefs.swipeUp == SwipeAction.SEARCH && (available.y < -900f || drawer.value > 0.4f)) searchFocusKey++
+                    if ((prefs.swipeUp == SwipeAction.SEARCH || prefs.homeOnly) && (available.y < -900f || drawer.value > 0.4f)) searchFocusKey++
                     settleDrawer(available.y)
                     return available
                 }
@@ -770,7 +770,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                         }
                     }
                     TapAction.SETTINGS -> { settingsTab = null; settingsOpen = true }
-                    TapAction.DRAWER -> openDrawer()
+                    TapAction.DRAWER -> openDrawer(focus = prefs.homeOnly)
                     TapAction.NONE -> Unit
                 }
             },

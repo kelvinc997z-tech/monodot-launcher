@@ -125,6 +125,16 @@ class HomeLayout(private val prefs: Prefs) {
         if (!contains(appKey)) save(items + HomeItem(nextId(), appKey = appKey))
     }
 
+    /** Adds every app in [keys] that isn't on the home screen or in a folder yet, at the end. */
+    fun addMissing(keys: List<String>): Int {
+        val there = HashSet<String>()
+        items.forEach { it.appKey?.let(there::add); it.apps?.let(there::addAll) }
+        var id = nextId()
+        val add = keys.filter { it !in there }.map { HomeItem(id++, appKey = it) }
+        if (add.isNotEmpty()) save(items + add)
+        return add.size
+    }
+
     fun addWidget(type: WidgetType, w: Int, h: Int, appWidgetId: Int = -1, options: Map<String, String> = emptyMap()) {
         save(items + HomeItem(nextId(), widget = type, w = w, h = h, appWidgetId = appWidgetId, options = options))
     }

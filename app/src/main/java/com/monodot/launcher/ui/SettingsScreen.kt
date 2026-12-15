@@ -174,6 +174,7 @@ fun SettingsScreen(
 
                 }
                 SettingsTab.WALLPAPER -> wallpaperItems(vm)
+                SettingsTab.PRESETS -> presetItems(vm)
                 SettingsTab.ICONS -> {
                         item {
                 val sample = vm.apps.filter { it.key !in prefs.hiddenApps }.take(5)
@@ -240,6 +241,12 @@ fun SettingsScreen(
             }
                 }
                 SettingsTab.DRAWER -> {
+                        item {
+                            SwitchRow(
+                                "Home screen only", prefs.homeOnly,
+                                "Every app sits on your home screen, new ones included. Swiping up only searches. Hiding an app takes it off the home screen.",
+                            ) { vm.setHomeOnly(it) }
+                        }
                         item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
                         item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText) { prefs.drawerText = it } }
             item {
@@ -431,7 +438,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 3.0.7", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 3.0.8", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -450,6 +457,7 @@ enum class SettingsTab(val label: String, val sprite: List<String>) {
     GESTURES("Gestures", Sprites.SWIPE),
     STATUS_BAR("Status bar", Sprites.STATUS),
     PERMISSIONS("Accessibility and permissions", Sprites.SHIELD),
+    PRESETS("Presets", Sprites.SAVE),
     LANGUAGE("Language", Sprites.GLOBE),
     ABOUT("About", Sprites.INFO),
 }
@@ -460,7 +468,7 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
         listOf(SettingsTab.LOOK, SettingsTab.WALLPAPER, SettingsTab.REFRESH),
         listOf(SettingsTab.ICONS, SettingsTab.HOME, SettingsTab.DRAWER),
         listOf(SettingsTab.GESTURES, SettingsTab.STATUS_BAR, SettingsTab.PERMISSIONS),
-        listOf(SettingsTab.LANGUAGE, SettingsTab.ABOUT),
+        listOf(SettingsTab.PRESETS, SettingsTab.LANGUAGE, SettingsTab.ABOUT),
     )
     groups.forEachIndexed { gi, group ->
         item(key = "group-$gi") {
@@ -499,14 +507,15 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.WALLPAPER -> (if (prefs.showWallpaper) "Shown" else "Hidden") to false
         SettingsTab.ICONS -> prefs.iconStyle.label to false
         SettingsTab.HOME -> tr("%d columns").format(prefs.homeColumns) to false
-        SettingsTab.DRAWER -> prefs.drawerLayout.label to false
+        SettingsTab.DRAWER -> (if (prefs.homeOnly) "Home screen only" else prefs.drawerLayout.label) to false
         SettingsTab.GESTURES -> tr("Up: %s").format(tr(prefs.swipeUp.label)) to false
         SettingsTab.STATUS_BAR -> (if (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome) "On" else "Off") to
             (prefs.hideMatchingStatusIcons || prefs.hideStatusBarOnHome)
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
         SettingsTab.REFRESH -> (if (prefs.refreshMode == "adaptive") "Adaptive" else "Standard") to false
+        SettingsTab.PRESETS -> "Save and load" to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "3.0.7" to false
+        SettingsTab.ABOUT -> "3.0.8" to false
     }
 }
 

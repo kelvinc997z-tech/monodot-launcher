@@ -142,7 +142,8 @@ fun AppDrawer(
     }
 
     val visible = remember(vm.apps, prefs.hiddenApps) { vm.apps.filter { it.key !in prefs.hiddenApps } }
-    val results = remember(visible, query) { filterApps(visible, query) }
+    // With home screen only on there is no app list: only what you search for shows.
+    val results = remember(visible, query, prefs.homeOnly) { if (prefs.homeOnly && query.isBlank()) emptyList() else filterApps(visible, query) }
 
     val clearScope = androidx.compose.runtime.rememberCoroutineScope()
     fun launch(app: AppEntry, v: android.view.View?, r: android.graphics.Rect?) {
@@ -215,7 +216,7 @@ fun AppDrawer(
                 .height(18.dp)
                 .draggable(headerDrag, Orientation.Vertical, onDragStopped = { onHeaderDragStop(it) }),
         )
-        if (prefs.drawerSearch && !prefs.drawerSearchBottom) search()
+        if ((prefs.drawerSearch || prefs.homeOnly) && !prefs.drawerSearchBottom) search()
 
         val web: @Composable () -> Unit = {
             if (query.isNotBlank()) {
@@ -290,7 +291,7 @@ fun AppDrawer(
             }
           }
         }
-        if (prefs.drawerSearch && prefs.drawerSearchBottom) search()
+        if ((prefs.drawerSearch || prefs.homeOnly) && prefs.drawerSearchBottom) search()
     }
 
     sizing?.let { app ->

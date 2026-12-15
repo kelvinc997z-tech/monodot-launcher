@@ -371,7 +371,7 @@ fun HomeScreen(
                 dragging = false
                 onMovingChange(null)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero) }
-                vm.removeHomeItem(id)
+                vm.takeOffHome(id)
                 return
             }
             dragging = false
@@ -831,7 +831,7 @@ private fun PlacedItem(
                 MenuItem("Text size") { close(); vm.sizingHomeApp = app }
                 MenuItem("Change icon") { close(); vm.changingIcon = app }
                 MenuItem("App info") { close(); vm.openAppInfo(app) }
-                MenuItem("Remove from home") { close(); vm.removeHomeItem(item.id) }
+                MenuItem(if (prefs.homeOnly) "Hide app" else "Remove from home") { close(); vm.takeOffHome(item.id) }
                 if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
             }
         } else if (item.isFolder) {

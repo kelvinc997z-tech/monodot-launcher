@@ -106,6 +106,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             if (!layout.isInitialised && apps.isNotEmpty()) {
                 layout.setDefault(DefaultApps.resolve(context, apps))
             }
+            fillHome()
             loaded = true
         }
     }
@@ -312,6 +313,28 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun originalLabel(app: AppEntry): String = raw.firstOrNull { it.key == app.key }?.label ?: app.label
+
+    /** With home screen only on, puts every app that isn't hidden onto the home screen. */
+    fun fillHome() {
+        if (!prefs.homeOnly || !layout.isInitialised) return
+        layout.addMissing(apps.filter { it.key !in prefs.hiddenApps }.map { it.key })
+    }
+
+    fun setHomeOnly(on: Boolean) {
+        prefs.homeOnly = on
+        fillHome()
+    }
+
+    /**
+     * Takes [id] off the home screen. With home screen only on, an app has nowhere else to live,
+     * so it is hidden instead, and Hidden apps in the drawer settings brings it back.
+     */
+    fun takeOffHome(id: Long) {
+        val item = layout.items.firstOrNull { it.id == id }
+        val key = item?.appKey
+        if (prefs.homeOnly && key != null) prefs.hiddenApps = prefs.hiddenApps + key
+        removeHomeItem(id)
+    }
 
     fun removeHomeItem(id: Long) {
         val item = layout.items.firstOrNull { it.id == id }

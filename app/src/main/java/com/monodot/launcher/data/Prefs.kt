@@ -113,6 +113,8 @@ class Prefs(context: Context) {
 
     // Gestures
     var swipeUp by enumPref("swipe_up", SwipeAction.DRAWER)
+    /** Every app lives on the home screen and there is no app list: swiping up only searches. */
+    var homeOnly by boolPref("home_only", false)
     var swipeDown by enumPref("swipe_down", SwipeAction.NOTIFICATIONS)
     var doubleTap by enumPref("double_tap", TapAction.LOCK)
 
