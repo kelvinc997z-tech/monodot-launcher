@@ -113,6 +113,16 @@ fun AppDrawer(
     var renaming by remember { mutableStateOf<AppEntry?>(null) }
     var sizing by remember { mutableStateOf<AppEntry?>(null) }
 
+    // Carrying an app out of search drops the keyboard straight away, so it doesn't cover the home screen.
+    LaunchedEffect(appDrag?.active == true) {
+        if (appDrag?.active != true) return@LaunchedEffect
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        runCatching {
+            (view.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(view.windowToken, 0)
+        }
+    }
     // While an app is being carried out, the drawer keeps its place so the app under your finger stays put.
     LaunchedEffect(open, appDrag?.active == true) {
         if (appDrag?.active == true) return@LaunchedEffect
