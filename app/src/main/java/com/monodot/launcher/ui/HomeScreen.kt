@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -273,7 +274,12 @@ fun HomeScreen(
         // apps or a search bar instead of staying empty. Every cell shrinks a little to make the room.
         val spare = roomH / fullCell - fitRows
         val homeRows = if (spare > 0.35f) fitRows + 1 else fitRows
-        val cell = if (!paged) minOf(fullCell, roomH / max(homeRows, usedRows)) else fullCell
+        // Empty rows at the top may slide up under the status bar, so the rows you actually use keep the full size.
+        // Only when the used rows themselves don't fit does everything shrink a little.
+        val firstUsed = items.filter { it.isPlaced }.minOfOrNull { it.row } ?: 0
+        val span = usedRows - firstUsed
+        val cell = if (!paged) minOf(fullCell, roomH / max(fitRows, span)) else fullCell
+        val liftUp = if (!paged) minOf((cell * usedRows - roomH).coerceAtLeast(0.dp), cell * firstUsed) else 0.dp
         val hPad = (maxWidth - cell * cols) / 2
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
@@ -556,7 +562,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.Top,
             ) {
                 Box(
-                    Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)
+                    Modifier.offset(y = -liftUp).wrapContentHeight(Alignment.Top, unbounded = true).padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)
                         .onPlaced { gridCoords[0] = it },
                 ) {
                     // Faint dots at the grid corners while moving, so the cells are easy to see.
