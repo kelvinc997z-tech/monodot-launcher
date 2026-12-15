@@ -9,6 +9,12 @@ import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -300,7 +306,7 @@ private fun BuiltinWidgetBody(
             }
         }
         WidgetType.BATTERY -> WidgetFrame(item, w, h, cards, { context.startSafely(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }, onLongPress, modifier) {
-            BatteryWidget(w, h)
+            BatteryWidget(item, w, h)
         }
         WidgetType.TORCH -> {
             val torch = rememberTorch()
@@ -595,28 +601,65 @@ private fun WeatherWidget(state: WeatherState, w: Int, h: Int, fahrenheit: Boole
 }
 
 @Composable
-private fun BatteryWidget(w: Int, h: Int) {
+private fun BatteryWidget(item: HomeItem, w: Int, h: Int) {
     val battery = rememberBattery()
     val col = LocalW.current
     val pct = battery?.percent ?: 0
-    val low = pct <= 15 && battery?.charging != true
-    val litColor = if (low) col.accent else col.fg
+    val charging = battery?.charging == true
+    val low = pct <= 15 && !charging
+    val wide = h == 1 && w >= 2
+    val style = item.opt("style", if (wide) "bar" else "ring")
+    val showLabel = item.opt("label", "1") == "1"
+    val showSign = item.opt("pct", if (wide) "1" else "0") == "1"
+    val chargeMark = item.opt("charge", "bolt")
+    // While charging, the lit dots can breathe gently.
+    val pulse = if (charging && chargeMark == "pulse") {
+        val t = rememberInfiniteTransition(label = "charge")
+        t.animateFloat(1f, 0.45f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "chargeA").value
+    } else 1f
+    val litColor = (if (low) col.accent else col.fg).let { it.copy(alpha = it.alpha * pulse) }
+    val number = if (showSign) "$pct%" else "$pct"
+    val bolt = charging && chargeMark == "bolt"
     BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
         val maxWidth = this.maxWidth; val maxHeight = this.maxHeight
-        if (h == 1 && w >= 2) {
+        if (wide) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
-                DotBar(pct / 100f, 10, 3, litColor, col.off, Modifier.width(maxWidth * 0.55f).height(maxHeight * 0.55f))
+                when (style) {
+                    "ring" -> DotRing(pct / 100f, litColor, col.off, Modifier.size(maxHeight * 0.8f), count = 20)
+                    "cell" -> DotBattery(pct / 100f, litColor, col.off, col.fg, Modifier.width(maxWidth * 0.5f).height(maxHeight * 0.6f))
+                    else -> DotBar(pct / 100f, 10, 3, litColor, col.off, Modifier.width(maxWidth * 0.55f).height(maxHeight * 0.55f))
+                }
                 Spacer(Modifier.width(10.dp))
-                FitDots("$pct%", maxWidth * 0.32f, maxHeight * 0.45f, col.fg, 4.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (bolt) DotSprite(Sprites.BOLT, col.accent, Modifier.size(maxHeight * 0.3f))
+                        FitDots(number, maxWidth * (if (bolt) 0.24f else 0.32f), maxHeight * 0.42f, col.fg, 4.dp)
+                    }
+                    if (showLabel && maxHeight > 64.dp) Label(if (charging) "Charging" else "Battery", 10.sp)
+                }
             }
-        } else {
+        } else if (style == "ring") {
             DotRing(pct / 100f, litColor, col.off, Modifier.fillMaxSize(), count = if (w == 1) 20 else 30)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (battery?.charging == true) DotSprite(Sprites.BOLT, col.accent, Modifier.size(maxWidth * 0.16f))
-                FitDots("$pct", maxWidth * 0.45f, maxHeight * 0.22f, col.fg, 6.dp)
-                if (w >= 2) {
+                if (bolt) DotSprite(Sprites.BOLT, col.accent, Modifier.size(maxWidth * 0.16f))
+                FitDots(number, maxWidth * 0.45f, maxHeight * 0.22f, col.fg, 6.dp)
+                if (w >= 2 && showLabel) {
                     Spacer(Modifier.height(6.dp))
-                    Label(if (battery?.charging == true) "Charging" else "Battery", 11.sp)
+                    Label(if (charging) "Charging" else "Battery", 11.sp)
+                }
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (style == "cell") DotBattery(pct / 100f, litColor, col.off, col.fg, Modifier.fillMaxWidth(0.8f).height(maxHeight * 0.3f))
+                else DotBar(pct / 100f, 10, 3, litColor, col.off, Modifier.fillMaxWidth(0.8f).height(maxHeight * 0.24f))
+                Spacer(Modifier.height(maxHeight * 0.06f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (bolt) DotSprite(Sprites.BOLT, col.accent, Modifier.size(maxWidth * 0.14f))
+                    FitDots(number, maxWidth * 0.5f, maxHeight * 0.24f, col.fg, 6.dp)
+                }
+                if (w >= 2 && showLabel) {
+                    Spacer(Modifier.height(4.dp))
+                    Label(if (charging) "Charging" else "Battery", 11.sp)
                 }
             }
         }

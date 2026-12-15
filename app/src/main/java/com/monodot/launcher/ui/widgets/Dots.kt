@@ -109,3 +109,30 @@ fun DotBar(
         }
     }
 }
+
+/** A battery outline in dots, with its cells filled up to [fraction] from the left. */
+@Composable
+fun DotBattery(fraction: Float, color: Color, offColor: Color, outline: Color, modifier: Modifier = Modifier) {
+    val shape = LocalDotShape.current
+    Canvas(modifier) {
+        val cols = 15
+        val rows = 7
+        val pitch = min(size.width / cols, size.height / rows)
+        val ox = (size.width - pitch * cols) / 2f
+        val oy = (size.height - pitch * rows) / 2f
+        val r = pitch * 0.38f
+        val inner = 10
+        val lit = (fraction.coerceIn(0f, 1f) * inner + 0.5f).toInt().let { if (fraction > 0.01f) it.coerceAtLeast(1) else it }
+        for (y in 0 until rows) for (x in 0 until cols) {
+            val c = Offset(ox + x * pitch + pitch / 2f, oy + y * pitch + pitch / 2f)
+            val body = x <= 13
+            val edge = body && (y == 0 || y == rows - 1 || x == 0 || x == 13)
+            val cap = x == 14 && y in 2..4
+            val cell = x in 2..11 && y in 2..4
+            when {
+                edge || cap -> drawDot(shape, outline, c, r)
+                cell -> drawDot(shape, if (x - 2 < lit) color else offColor, c, r)
+            }
+        }
+    }
+}

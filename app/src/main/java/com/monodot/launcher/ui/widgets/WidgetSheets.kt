@@ -110,6 +110,13 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                     SwitchRow("Show date", live.opt("date", "1") == "1") { set("date", if (it) "1" else "0") }
                 }
                 WidgetType.ANALOG_CLOCK -> SwitchRow("Second dot", live.opt("seconds", "1") == "1") { set("seconds", if (it) "1" else "0") }
+                WidgetType.BATTERY -> {
+                    val wide = live.h == 1 && live.w >= 2
+                    ChoiceRow("Style", listOf("ring" to "Ring", "bar" to "Bar", "cell" to "Battery"), live.opt("style", if (wide) "bar" else "ring")) { set("style", it) }
+                    SwitchRow("Show label", live.opt("label", "1") == "1") { set("label", if (it) "1" else "0") }
+                    SwitchRow("Show % sign", live.opt("pct", if (wide) "1" else "0") == "1") { set("pct", if (it) "1" else "0") }
+                    ChoiceRow("While charging", listOf("bolt" to "Bolt", "pulse" to "Pulse", "none" to "Nothing"), live.opt("charge", "bolt")) { set("charge", it) }
+                }
                 WidgetType.CALENDAR -> SwitchRow("Week starts on Monday", live.opt("monday", "1") == "1") { set("monday", if (it) "1" else "0") }
                 WidgetType.WEATHER -> {
                     Spacer(Modifier.height(8.dp))
