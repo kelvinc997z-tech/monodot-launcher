@@ -18,6 +18,7 @@ enum class FontChoice(val label: String, val system: String?) {
     SERIF("Serif", "serif"),
     MONO("Mono", "monospace"),
     CASUAL("Casual", "casual"),
+    DOT("Dot", null),
     CUSTOM("Your font", null),
 }
 
@@ -41,10 +42,14 @@ object Fonts {
 
     private fun file(context: Context, slot: String) = File(File(context.filesDir, "fonts"), slot)
 
+    /** Monodot's own dot-matrix font, built from the same glyphs as the dot text (tools/make_dot_font.py). */
+    private val dotFamily = FontFamily(androidx.compose.ui.text.font.Font(com.monodot.launcher.R.font.monodot_dot))
+
     fun hasCustom(context: Context, slot: String) = file(context, slot).exists()
 
     /** The font for [choice]; an imported font that's missing or broken falls back to the system one. */
     fun family(context: Context, choice: FontChoice, slot: String): FontFamily {
+        if (choice == FontChoice.DOT) return dotFamily
         if (choice != FontChoice.CUSTOM) {
             return if (choice == FontChoice.SYSTEM) FontFamily.Default
             else runCatching { FontFamily(Typeface.create(choice.system, Typeface.NORMAL)) }.getOrDefault(FontFamily.Default)
@@ -82,7 +87,7 @@ object Fonts {
     }
 
     /** A short list to pick from, with your own font last. Older choices still work if already set. */
-    private val picks = listOf(FontChoice.SYSTEM, FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.MONO, FontChoice.CUSTOM)
+    private val picks = listOf(FontChoice.SYSTEM, FontChoice.LIGHT, FontChoice.BOLD, FontChoice.SERIF, FontChoice.MONO, FontChoice.DOT, FontChoice.CUSTOM)
 
     val appChoices: List<Pair<String, String>> = picks.map { it.name to it.label }
 
