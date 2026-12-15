@@ -369,6 +369,8 @@ fun HomeScreen(
         var optionsOpen by remember { mutableStateOf(false) }
         var wallpaperChoice by remember { mutableStateOf(false) }
         val options = remember { Animatable(0f) }
+        // On the normal home a sideways swipe only slides the home a little, then it springs back.
+        val nudge = remember { Animatable(0f) }
         LaunchedEffect(optionsOpen) {
             if (!optionsOpen) wallpaperChoice = false
             options.animateTo(if (optionsOpen) 1f else 0f, spring(0.9f, 700f))
@@ -486,6 +488,7 @@ fun HomeScreen(
                     val k = 1f - 0.08f * o
                     scaleX = k; scaleY = k
                     transformOrigin = TransformOrigin(0.5f, 0.35f)
+                    translationX = nudge.value
                 }
                 .nestedScroll(nestedScroll)
                 .verticalScroll(rememberScrollState()),
@@ -505,7 +508,22 @@ fun HomeScreen(
                         )
                     }
                     .pointerInput(paged, movingId != null) {
-                        if (!paged || movingId != null) return@pointerInput
+                        if (movingId != null) return@pointerInput
+                        if (!paged) {
+                            val cap = size.width * 0.22f
+                            detectHorizontalDragGestures(
+                                onDragStart = { scope.launch { nudge.stop() } },
+                                onDragEnd = { scope.launch { nudge.animateTo(0f, spring(0.55f, Spring.StiffnessMediumLow)) } },
+                                onDragCancel = { scope.launch { nudge.animateTo(0f, spring(0.55f, Spring.StiffnessMediumLow)) } },
+                            ) { change, dx ->
+                                change.consume()
+                                // It gets harder to pull the further it goes.
+                                val left = 1f - (kotlin.math.abs(nudge.value) / cap).coerceIn(0f, 1f)
+                                val v = (nudge.value + dx * 0.45f * left).coerceIn(-cap, cap)
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { nudge.snapTo(v) }
+                            }
+                            return@pointerInput
+                        }
                         val tracker = VelocityTracker()
                         detectHorizontalDragGestures(
                             onDragStart = { tracker.resetTracking(); scope.launch { scroll.stop() } },
