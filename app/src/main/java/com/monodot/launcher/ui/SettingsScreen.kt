@@ -248,6 +248,7 @@ fun SettingsScreen(
                                 "Your first home page stays as it is. Every other app goes on the pages after it, which you swipe left and right. Swiping up only searches. Turning this off puts your home back as it was.",
                             ) { vm.setHomeOnly(it) }
                         }
+                        if (prefs.homeOnly) item { SwitchRow("Page dots", prefs.pageDots, "The small dots at the bottom that show which page you're on") { prefs.pageDots = it } }
                         if (!prefs.homeOnly) item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
                         item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText) { prefs.drawerText = it } }
             item {
@@ -425,7 +426,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 3.0.11", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 3.0.12", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -504,7 +505,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.PRESETS -> "Save and load" to false
         SettingsTab.HIDDEN -> "" to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "3.0.11" to false
+        SettingsTab.ABOUT -> "3.0.12" to false
     }
 }
 

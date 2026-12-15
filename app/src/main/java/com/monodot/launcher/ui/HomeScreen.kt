@@ -762,7 +762,7 @@ fun HomeScreen(
         }
 
         // Page dots above the navigation bar.
-        if (paged && pageCount > 1) {
+        if (paged && pageCount > 1 && prefs.pageDots) {
             val ink = LocalLabelColor.current ?: p.fg
             Row(
                 Modifier
