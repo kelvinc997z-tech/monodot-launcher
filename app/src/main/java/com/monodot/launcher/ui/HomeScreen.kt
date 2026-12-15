@@ -418,9 +418,41 @@ fun HomeScreen(
                 }
             }
         }
-        // The trash at the top, for an app carried out of a folder.
-        val carryTrashPx = with(density) { (topInset + 12.dp + 52.dp + 20.dp).toPx() }
-        val carryTrash by rememberUpdatedState(carryTrashPx)
+        // Whether an item on home is being dragged with the finger.
+        var dragging by remember { mutableStateOf(false) }
+        // The trash at the top. It only counts when the finger itself is on the bar, not just near the top of
+        // the screen, and only after the finger has rested there a moment, so a drag along the top row is safe.
+        val trashBottomPx = with(density) { (topInset + 60.dp).toPx() }
+        val trashSidePx = pageWpx * 0.15f
+        fun inTrash(pos: Offset) = pos.y < trashBottomPx && pos.x > trashSidePx && pos.x < pageWpx - trashSidePx
+        var trashArmed by remember { mutableStateOf(false) }
+        val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
+        LaunchedEffect(dragging, folderCarry) {
+            trashArmed = false
+            if (!(dragging || folderCarry)) return@LaunchedEffect
+            var since = 0L
+            while (true) {
+                delay(40)
+                val pos = if (folderCarry) appDrag?.pos ?: continue else finger.value
+                if (inTrash(pos)) {
+                    val now = SystemClock.uptimeMillis()
+                    if (since == 0L) since = now
+                    if (now - since >= 350L) trashArmed = true
+                } else { since = 0L; trashArmed = false }
+            }
+        }
+        // The last item taken off home, for a moment, so it can be brought back.
+        var undoItem by remember { mutableStateOf<HomeItem?>(null) }
+        var undoUnhide by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(undoItem) { if (undoItem != null) { delay(4500); undoItem = null; undoUnhide = null } }
+        fun takeOff(id: Long) {
+            val item = vm.layout.items.firstOrNull { it.id == id }
+            val key = item?.appKey
+            val newlyHidden = if (key != null && prefs.homeOnly && key !in prefs.hiddenApps) key else null
+            vm.takeOffHome(id)
+            // An Android widget can't come back once it's gone, so only Monodot's own items get an undo.
+            if (item != null && item.appWidgetId == -1) { undoItem = item; undoUnhide = newlyHidden }
+        }
         if (appDrag != null) DisposableEffect(appDrag, cols, cellPx, paged) {
             appDrag.onDrop = { app, at ->
                 val folder = appDrag.fromFolder
@@ -428,7 +460,7 @@ fun HomeScreen(
                 val occ = vm.layout.occupantAt(c, r, cols)
                 when {
                     // Let go over the trash: out of the folder, and not onto home.
-                    folder != null && at.y < carryTrash -> vm.layout.removeFromFolder(folder, app.key)
+                    folder != null && trashArmed && inTrash(at) -> vm.layout.removeFromFolder(folder, app.key)
                     // Let go back on its own folder: nothing changes.
                     folder != null && occ?.id == folder -> {}
                     else -> {
@@ -476,7 +508,6 @@ fun HomeScreen(
         // Kept across moves (not keyed on the item), so a hold can pick an item up mid-touch without losing the gesture.
         val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
         val grow = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-        var dragging by remember { mutableStateOf(false) }
         var resizing by remember { mutableStateOf(false) }
         // An item that was just dropped and is still gliding into its new cell.
         var settlingId by remember { mutableStateOf<Long?>(null) }
@@ -524,12 +555,10 @@ fun HomeScreen(
             return w to h
         }
         // The finger is over the trash at the top: anywhere above the bottom of the bar, with some room.
-        val trashPx = with(density) { (topInset + 12.dp + 52.dp + 20.dp).toPx() }
-        val overTrash by remember(movingId, trashPx) { derivedStateOf { movingId != null && dragging && finger.value.y < trashPx } }
+        val overTrash = movingId != null && dragging && trashArmed
         LaunchedEffect(overTrash) { if (overTrash) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
         // An app carried out of a folder gets the same trash.
-        val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
-        val folderOverTrash by remember(appDrag, trashPx) { derivedStateOf { appDrag?.fromFolder != null && appDrag.active && appDrag.pos.y < trashPx } }
+        val folderOverTrash = folderCarry && trashArmed
         LaunchedEffect(folderOverTrash) { if (folderOverTrash) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
 
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
@@ -549,12 +578,12 @@ fun HomeScreen(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 return
             }
-            if (dragging && finger.value.y < trashPx) {
+            if (dragging && trashArmed && inTrash(finger.value)) {
                 // Let go over the trash: take it off the home screen.
                 dragging = false
                 onMovingChange(null)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero) }
-                vm.takeOffHome(id)
+                takeOff(id)
                 return
             }
             dragging = false
@@ -903,6 +932,34 @@ fun HomeScreen(
                         .clip(RoundedCornerShape(3.dp))
                         .background(ink),
                 )
+            }
+        }
+
+        // Just after something was taken off home: a way to bring it back.
+        AnimatedVisibility(
+            undoItem != null,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Row(
+                Modifier
+                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .padding(bottom = 16.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(p.cardHigh)
+                    .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Removed from home", color = p.fg, fontSize = 14.sp)
+                Spacer(Modifier.width(12.dp))
+                PillButton("Undo") {
+                    val item = undoItem
+                    if (item != null) {
+                        undoUnhide?.let { k -> prefs.hiddenApps = prefs.hiddenApps - k }
+                        vm.layout.putBack(item, cols)
+                    }
+                    undoItem = null; undoUnhide = null
+                }
             }
         }
 

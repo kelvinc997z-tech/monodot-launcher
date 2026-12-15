@@ -132,6 +132,8 @@ object I18n {
         "Double tap" to "Ketuk dua kali",
         "Double tap to lock needs Android 9 or newer" to "Ketuk dua kali untuk mengunci butuh Android 9 atau lebih baru",
         "Drag here to remove" to "Seret ke sini untuk menghapus",
+        "Removed from home" to "Dihapus dari layar utama",
+        "Undo" to "Batalkan",
         "Drag to move" to "Seret untuk memindahkan",
         "Drag to move, corner to resize" to "Seret untuk memindahkan, tarik sudut untuk ubah ukuran",
         "Edit" to "Ubah",

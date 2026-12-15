@@ -192,6 +192,13 @@ class HomeLayout(private val prefs: Prefs) {
 
     fun remove(id: Long) = save(items.filterNot { it.id == id })
 
+    /** Brings back an item that was just taken off home: where it was if that is still free, otherwise in a free spot. */
+    fun putBack(item: HomeItem, cols: Int) {
+        val rest = items.filterNot { it.id == item.id }
+        val free = item.isPlaced && fits(cellsOf(rest, cols, item.id), item.col, item.row, item.w.coerceIn(1, cols), item.h, cols)
+        save(rest + if (free) item else item.copy(col = -1, row = -1))
+    }
+
     fun removeApp(appKey: String) = save(items.filterNot { it.appKey == appKey })
 
     fun update(id: Long, transform: (HomeItem) -> HomeItem) = save(items.map { if (it.id == id) transform(it) else it })
