@@ -178,14 +178,20 @@ class HomeLayout(private val prefs: Prefs) {
             val ww = w.coerceIn(1, cols)
             val hh = h.coerceAtMost(pr)
             val cells = cellsOf(items, cols, -1L)
-            val base = homePage * pr
-            for (r in 0..pr - hh) for (c in 0..cols - ww) {
-                if (fits(cells, c, base + r, ww, hh, cols)) {
-                    save(items + HomeItem(nextId(), widget = type, w = ww, h = hh, col = c, row = base + r, appWidgetId = appWidgetId, options = options))
-                    return true
+            // The page on screen first, then the home page, then any page with room.
+            val pages = listOf(currentPage, homePage).filter { it >= 0 }.distinct()
+            for (pg in pages) {
+                val base = pg * pr
+                for (r in 0..pr - hh) for (c in 0..cols - ww) {
+                    if (fits(cells, c, base + r, ww, hh, cols)) {
+                        save(items + HomeItem(nextId(), widget = type, w = ww, h = hh, col = c, row = base + r, appWidgetId = appWidgetId, options = options))
+                        return true
+                    }
                 }
             }
-            return false
+            val (c, r) = findSpot(cells, ww, hh, cols, visibleRows, 0, allowHome = true)
+            save(items + HomeItem(nextId(), widget = type, w = ww, h = hh, col = c, row = r, appWidgetId = appWidgetId, options = options))
+            return true
         }
         save(items + HomeItem(nextId(), widget = type, w = w, h = h, appWidgetId = appWidgetId, options = options))
         return true
@@ -217,6 +223,9 @@ class HomeLayout(private val prefs: Prefs) {
 
     /** The page that holds the widgets, set by the home screen. New apps go on the pages after it. */
     var homePage: Int = 0
+
+    /** The page on screen, set by the home screen; new widgets go there first. -1 when not known. */
+    var currentPage: Int = -1
 
     private fun cellsOf(list: List<HomeItem>, cols: Int, except: Long): HashSet<Long> {
         val set = HashSet<Long>()

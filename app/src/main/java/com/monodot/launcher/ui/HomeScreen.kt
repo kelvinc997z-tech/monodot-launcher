@@ -87,6 +87,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import android.os.SystemClock
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -257,20 +258,40 @@ fun HomeScreen(
             .fillMaxSize()
             .pointerInput(Unit) {
                 awaitPointerEventScope {
+                    // A pinch counts only when two fingers land together, start well apart and both move toward
+                    // each other, so a one-finger swipe (or a thumb resting on the screen while you swipe) never opens it.
+                    val downAt = HashMap<PointerId, Pair<Long, Offset>>()
                     var pinchFrom = 0f
+                    var pinchOk = false
+                    val minGap = 90.dp.toPx()
+                    val minMove = 22.dp.toPx()
                     while (true) {
                         val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        ev.changes.forEach { ch ->
+                            if (ch.pressed && !ch.previousPressed) downAt[ch.id] = ch.uptimeMillis to ch.position
+                            if (!ch.pressed) downAt.remove(ch.id)
+                        }
                         val down = ev.changes.filter { it.pressed }
-                        if (down.size >= 2 && movingIdNow == null && !overviewOpen) {
-                            val d = (down[0].position - down[1].position).getDistance()
-                            if (pinchFrom <= 0f) pinchFrom = d
-                            else if (d < pinchFrom * 0.72f) {
-                                pinchFrom = 0f
-                                overviewOpen = true
-                                down.forEach { it.consume() }
-                                continue
+                        if (down.size == 2 && movingIdNow == null && !overviewOpen) {
+                            val a = down[0]; val b = down[1]
+                            val d = (a.position - b.position).getDistance()
+                            if (pinchFrom <= 0f) {
+                                val sa = downAt[a.id]; val sb = downAt[b.id]
+                                pinchFrom = d
+                                pinchOk = sa != null && sb != null && kotlin.math.abs(sa.first - sb.first) < 220L && d > minGap * 1.4f
+                            } else if (pinchOk && d < pinchFrom * 0.6f && pinchFrom - d > minGap) {
+                                val sa = downAt[a.id]!!.second; val sb = downAt[b.id]!!.second
+                                val ab = (sb - sa) / (sb - sa).getDistance().coerceAtLeast(1f)
+                                val inA = (a.position - sa).x * ab.x + (a.position - sa).y * ab.y
+                                val inB = -((b.position - sb).x * ab.x + (b.position - sb).y * ab.y)
+                                if (inA > minMove && inB > minMove) {
+                                    pinchFrom = 0f; pinchOk = false
+                                    overviewOpen = true
+                                    down.forEach { it.consume() }
+                                    continue
+                                }
                             }
-                        } else if (down.size < 2) pinchFrom = 0f
+                        } else if (down.size != 2) { pinchFrom = 0f; pinchOk = false }
                         val c = down.firstOrNull() ?: continue
                         if (!c.previousPressed) { HomeTouch.startX = c.position.x; HomeTouch.startY = c.position.y }
                         HomeTouch.dx = c.position.x - HomeTouch.startX
@@ -388,9 +409,9 @@ fun HomeScreen(
         }
         val placedNow by rememberUpdatedState(placed)
         /** Whether home still fits on the screen at full size with item [id] at [row] and [h] rows tall (null: a new 1x1 app). */
-        /** With pages, a widget stays on the first page; one already on a later page may only move within it. */
-        fun pageAllows(m: Placed, row: Int): Boolean =
-            !paged || m.item.widget == null || row / fitRows == homePage || row / fitRows == m.row / fitRows
+        /** Widgets may go on any page now, like apps. */
+        @Suppress("UNUSED_PARAMETER")
+        fun pageAllows(m: Placed, row: Int): Boolean = true
         fun fitsWith(id: Long?, row: Int, h: Int, search: Boolean): Boolean {
             if (paged) return true
             val rest = placedNow.filter { it.item.id != id }.map { Triple(it.row, it.h, it.item.widget == WidgetType.SEARCH) }
@@ -487,6 +508,9 @@ fun HomeScreen(
         val trashSidePx = pageWpx * 0.15f
         // Dragging an app on a page other than home, the bar at the top splits: the left half takes it to home.
         val onHomePage by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() == prefs.homePage } }
+        // New widgets go on the page you're looking at.
+        val pageInView by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() } }
+        LaunchedEffect(pageInView, paged) { vm.layout.currentPage = if (paged) pageInView else -1 }
         val movingIsWidget = placed.firstOrNull { it.item.id == movingId }?.item?.widget != null
         // On the home page the left half sends it back to the other pages, and the right half hides the app.
         val split = dragging && movingId != null && !movingIsWidget && paged
@@ -1124,7 +1148,7 @@ fun HomeScreen(
                     delay(40)
                     // A widget stays on its page, so it doesn't turn pages to the right of the first one.
                     val m = movingNow
-                    val widgetStuck = !carrying && m != null && m.item.widget != null && m.row / fitRows == prefs.homePage
+                    val widgetStuck = false
                     val x = if (carrying) appDrag?.pos?.x ?: continue else finger.value.x
                     var dir = when { x < edge -> -1; x > pageWpx - edge -> 1; else -> 0 }
                     val cur = (scroll.value / pageWpx).roundToInt()
