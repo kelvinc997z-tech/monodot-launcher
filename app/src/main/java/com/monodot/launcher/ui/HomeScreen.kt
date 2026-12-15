@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -850,28 +852,57 @@ fun HomeScreen(
             }
         }
 
-        // Hold an item near the left or right edge to turn the page.
+        // Hold an item near the left or right edge to turn the page. The edge is wide, the page turns after a
+        // short wait, and it keeps turning while you stay there. Past the last page a new empty one is waiting.
         val carrying = appDrag?.active == true
+        var edgeDir by remember { mutableIntStateOf(0) }
+        val edgeGlow = remember { Animatable(0f) }
+        LaunchedEffect(edgeDir) { edgeGlow.animateTo(if (edgeDir != 0) 1f else 0f, tween(160)) }
         LaunchedEffect(paged, dragging, carrying) {
+            edgeDir = 0
             if (!paged || !(dragging || carrying)) return@LaunchedEffect
-            val edge = with(density) { 28.dp.toPx() }
+            val edge = pageWpx * 0.14f
             var since = 0L
-            while (true) {
-                delay(60)
-                val x = if (carrying) appDrag?.pos?.x ?: continue else finger.value.x
-                val dir = when { x < edge -> -1; x > pageWpx - edge -> 1; else -> 0 }
-                if (dir == 0) { since = 0L; continue }
-                val now = SystemClock.uptimeMillis()
-                if (since == 0L) since = now
-                if (now - since >= 450L) {
+            var turned = false
+            try {
+                while (true) {
+                    delay(40)
+                    // A widget stays on its page, so it doesn't turn pages to the right of the first one.
+                    val m = movingNow
+                    val widgetStuck = !carrying && m != null && m.item.widget != null && m.row / fitRows == 0
+                    val x = if (carrying) appDrag?.pos?.x ?: continue else finger.value.x
+                    var dir = when { x < edge -> -1; x > pageWpx - edge -> 1; else -> 0 }
                     val cur = (scroll.value / pageWpx).roundToInt()
-                    val t = (cur + dir).coerceIn(0, max(pageCountNow - 1, 0))
-                    if (t != cur) {
+                    if (dir == 1 && widgetStuck) dir = 0
+                    if ((cur + dir) !in 0 until max(pageCountNow, 1)) dir = 0
+                    edgeDir = dir
+                    if (dir == 0) { since = 0L; turned = false; continue }
+                    val now = SystemClock.uptimeMillis()
+                    if (since == 0L) since = now
+                    // The first turn comes quickly; staying at the edge turns again a little slower.
+                    if (now - since >= (if (turned) 650L else 350L)) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        scroll.animateTo(t * pageWpx, tween(320, easing = FastOutSlowInEasing))
+                        scroll.animateTo((cur + dir) * pageWpx, tween(280, easing = FastOutSlowInEasing))
+                        turned = true
+                        since = SystemClock.uptimeMillis()
                     }
-                    since = SystemClock.uptimeMillis() + 250L
                 }
+            } finally { edgeDir = 0 }
+        }
+        // A soft bar at the edge while it is about to turn the page.
+        if (paged && (dragging || carrying)) {
+            val ink = LocalLabelColor.current ?: p.fg
+            listOf(-1, 1).forEach { side ->
+                Box(
+                    Modifier
+                        .align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 4.dp)
+                        .fillMaxHeight(0.5f)
+                        .width(5.dp)
+                        .graphicsLayer { alpha = if (edgeDir == side) edgeGlow.value * 0.55f else 0f }
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(ink),
+                )
             }
         }
 
