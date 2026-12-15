@@ -471,13 +471,26 @@ fun HomeScreen(
             val r = rowAt(local.y).coerceIn(0, max(gridRowsNow - 1, 0))
             return c to r
         }
+        // Whether a point sits near the middle of the cell under it, which is how a carried app makes a folder.
+        fun centeredUnder(at: Offset): Boolean {
+            val g = gridCoords[0]?.takeIf { it.isAttached } ?: return false
+            val local = g.windowToLocal(at)
+            if (!paged) return true
+            val cx = local.x + scroll.value
+            val pg = floor((cx + hPadPx) / pageWpx).toInt().coerceIn(0, max(pageCountNow - 1, 0))
+            val fx = (cx - pg * pageWpx) / cellPx
+            val fy = local.y / (cellPx + spreadPx)
+            return kotlin.math.abs(fx - floor(fx) - 0.5f) < 0.32f && kotlin.math.abs(fy - floor(fy) - 0.5f) < 0.36f
+        }
         val carried = appDrag?.app
         val carryCell by remember(appDrag, cols, cellPx, paged) {
             derivedStateOf {
                 val d = appDrag
                 if (d?.app == null) null else cellUnder(d.pos)?.let { (c, r) ->
                     val occ = vm.layout.occupantAt(c, r, cols)
-                    if (occ != null && (occ.isFolder || (occ.isApp && occ.appKey != d.app?.key))) occ.col to occ.row
+                    // With pages, an app or folder under it makes way, so it lands right there.
+                    if (paged && occ != null && occ.w == 1 && occ.h == 1 && (occ.isFolder || occ.isApp)) c to r
+                    else if (occ != null && (occ.isFolder || (occ.isApp && occ.appKey != d.app?.key))) occ.col to occ.row
                     else {
                         val except = vm.layout.items.firstOrNull { it.appKey == d.app?.key }?.id ?: -1L
                         if (paged) vm.layout.nearestFree(c, r, cols, (r / fitRows + 1) * fitRows, except, (r / fitRows) * fitRows)
@@ -530,6 +543,20 @@ fun HomeScreen(
         // Right after a jump to home, the finger is still up in the bar: the trash waits until it has left.
         var trashWait by remember { mutableStateOf(false) }
         val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
+        // A carried app held still over the middle of another app or a folder for a moment makes a folder.
+        var carryMergeReady by remember { mutableStateOf(false) }
+        val carryCentered by remember(appDrag, cols, cellPx, paged) { derivedStateOf { appDrag?.let { it.app != null && centeredUnder(it.pos) } ?: false } }
+        LaunchedEffect(carryCell, carryCentered, appDrag?.active) {
+            carryMergeReady = false
+            val d = appDrag ?: return@LaunchedEffect
+            if (d.active != true || d.app == null || !paged || !carryCentered) return@LaunchedEffect
+            val (c, r) = carryCell ?: return@LaunchedEffect
+            val occ = vm.layout.occupantAt(c, r, cols) ?: return@LaunchedEffect
+            if (occ.id == d.fromFolder || !(occ.isFolder || (occ.isApp && occ.appKey != d.app?.key))) return@LaunchedEffect
+            delay(380)
+            carryMergeReady = true
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
         LaunchedEffect(dragging, folderCarry) {
             trashArmed = false
             if (!(dragging || folderCarry)) return@LaunchedEffect
@@ -592,6 +619,22 @@ fun HomeScreen(
                     folder != null && trashArmed && inTrash(at) -> vm.layout.removeFromFolder(folder, app.key)
                     // Let go back on its own folder: nothing changes.
                     folder != null && occ?.id == folder -> {}
+                    // With pages it works like moving an app: held on the middle of an app or folder it joins it,
+                    // anywhere else it takes that cell and the apps there make way.
+                    paged -> {
+                        val target = occ
+                        val merge = carryMergeReady && target != null && (target.isFolder || (target.isApp && target.appKey != app.key))
+                        if (folder != null) vm.layout.removeFromFolder(folder, app.key)
+                        if (merge) vm.layout.mergeInto(app.key, vm.layout.items.firstOrNull { it.id == target!!.id } ?: target!!)
+                        else {
+                            vm.layout.placeApp(app.key, c, r, cols, (r / fitRows + 1) * fitRows, (r / fitRows) * fitRows)
+                            val me = vm.layout.items.firstOrNull { it.appKey == app.key && it.isPlaced }
+                            val under = vm.layout.occupantAt(c, r, cols, me?.id ?: -1L)
+                            if (me != null && under != null && under.w == 1 && under.h == 1 && (under.isApp || under.isFolder)) {
+                                vm.layout.reflowPlan(me.id, c, r, cols)?.let { vm.layout.placeAll(it + (me.id to (c to r))) }
+                            }
+                        }
+                    }
                     else -> {
                         val target = vm.layout.occupantAt(c, r, cols)
                         val merge = target != null && (target.isFolder || (target.isApp && target.appKey != app.key))
@@ -1038,8 +1081,8 @@ fun HomeScreen(
                                 .size(cell)
                                 .padding(3.dp)
                                 .clip(shape)
-                                .background(p.fg.copy(alpha = 0.10f))
-                                .border(1.5.dp, p.fg2, shape),
+                                .background(p.fg.copy(alpha = if (carryMergeReady) 0.22f else 0.10f))
+                                .border(if (carryMergeReady) 2.5.dp else 1.5.dp, if (carryMergeReady) p.fg else p.fg2, shape),
                         )
                     }
 
