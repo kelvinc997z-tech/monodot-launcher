@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -804,14 +805,19 @@ private fun PlacedItem(
         if (item.isApp) {
             val app = vm.appsByKey[item.appKey] ?: return@Box
             val labels = prefs.homeLabels
+            val homeSize = prefs.homeSizeFor(app.key)
             val iconSize = (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp)
             AppTile(
                 app = app, iconSize = iconSize, style = prefs.iconStyle, shape = prefs.iconShape,
-                showLabel = labels, labelFont = prefs.labelFont, labelSize = prefs.homeSizeFor(app.key),
+                showLabel = labels, labelFont = prefs.labelFont, labelSize = homeSize,
                 onOpen = { v, r -> vm.launch(app, v, r) },
                 // Two lines, with a long word made a little smaller rather than cut; every tile keeps room for two so icons line up.
                 labelLines = 2,
-                labelHeight = (prefs.homeSizeFor(app.key) * 2.35f).dp,
+                labelHeight = homeSize.let { sz ->
+                    if (prefs.labelFont == com.monodot.launcher.data.LabelFont.DOTS) ((sz / 9f).coerceIn(1.1f, 2.4f) * 16f).dp else (sz * 2.35f).dp
+                },
+                // A tile a little taller than its cell spills into the gap rather than squeezing its name smaller.
+                modifier = Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true),
                 longPress = false,
                 menuOpen = menu,
                 onMenuDismiss = { menu = false },

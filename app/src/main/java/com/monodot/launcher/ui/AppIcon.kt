@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -254,7 +255,7 @@ fun AppTile(
                 Spacer(Modifier.height(6.dp))
                 AppLabel(
                     app.label, labelFont, labelSize,
-                    if (labelLines > 1) (if (labelHeight != null) Modifier.fillMaxWidth().height(labelHeight) else Modifier.fillMaxWidth()) else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
+                    if (labelLines > 1) (if (labelHeight != null) Modifier.fillMaxWidth().heightIn(min = labelHeight) else Modifier.fillMaxWidth()) else Modifier.size(width = iconSize + 18.dp, height = (labelSize + 6).dp),
                     lines = labelLines,
                 )
             }
