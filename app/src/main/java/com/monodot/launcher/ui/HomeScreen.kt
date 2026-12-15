@@ -870,6 +870,15 @@ fun HomeScreen(
             reflow = if (pageAllows(m, tr)) vm.layout.reflowPlan(m.item.id, tc, tr, cols) ?: emptyMap() else emptyMap()
         }
 
+        // While a widget is being made bigger, the apps under it slide out of the way to show where they'll go.
+        LaunchedEffect(dropSize, resizing, movingId) {
+            val m = movingNow
+            if (!resizing || !paged || m == null) { if (!dragging) reflow = emptyMap(); return@LaunchedEffect }
+            val (tw, th) = dropSize ?: return@LaunchedEffect
+            delay(90)
+            reflow = vm.layout.resizePushPlan(m.item.id, tw, th, cols) ?: emptyMap()
+        }
+
         Column(
             Modifier
                 .fillMaxSize()
@@ -1046,7 +1055,8 @@ fun HomeScreen(
                             val ghostW by animateDpAsState(cell * tw, spring(0.85f, Spring.StiffnessMedium), label = "ghostW")
                             val ghostH by animateDpAsState(cell * th + spread * (th - 1), spring(0.85f, Spring.StiffnessMedium), label = "ghostH")
                             val ghostOffset: Density.() -> IntOffset = { IntOffset((ghostAt.x - (if (paged) scroll.value else 0f)).roundToInt(), ghostAt.y.roundToInt()) }
-                            val ok = (vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) || reflow.isNotEmpty()) && pageAllows(m, tr) &&
+                            val ok = (vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) || reflow.isNotEmpty() ||
+                                (resizing && paged && vm.layout.resizePushPlan(m.item.id, tw, th, cols) != null)) && pageAllows(m, tr) &&
                                 fitsWith(m.item.id, tr, th, m.item.widget == WidgetType.SEARCH)
                             val merge = dragging && m.item.isApp && mergeReady &&
                                 vm.layout.occupantAt(tc, tr, cols, m.item.id)?.let { it.isApp || it.isFolder } == true
@@ -1116,7 +1126,9 @@ fun HomeScreen(
                                                     val (tw, th) = targetSize(cur)
                                                     resizing = false
                                                     scope.launch {
-                                                        if (fitsWith(cur.item.id, cur.row, th, cur.item.widget == WidgetType.SEARCH) && vm.layout.tryResize(cur.item.id, tw, th, cols)) {
+                                                        val done = if (paged) vm.layout.resizePushing(cur.item.id, tw, th, cols)
+                                                            else fitsWith(cur.item.id, cur.row, th, cur.item.widget == WidgetType.SEARCH) && vm.layout.tryResize(cur.item.id, tw, th, cols)
+                                                        if (done) {
                                                             grow.snapTo(grow.value - Offset((tw - cur.w) * cellPx, (th - cur.h) * cellPx))
                                                         }
                                                         grow.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow))

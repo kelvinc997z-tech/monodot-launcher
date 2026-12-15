@@ -484,6 +484,62 @@ class HomeLayout(private val prefs: Prefs) {
     }
 
     /**
+     * Where the 1x1 apps and folders under item [id] would go if it grew to [w]x[h] where it is: on to the free
+     * cells after it on its page, then onto the next pages. Null when another widget is in the way or it's too big.
+     */
+    fun resizePushPlan(id: Long, w: Int, h: Int, cols: Int): Map<Long, Pair<Int, Int>>? {
+        val pr = pageRows
+        if (pr <= 0) return null
+        val me = items.firstOrNull { it.id == id && it.isPlaced } ?: return null
+        val ww = w.coerceIn(1, cols)
+        if (me.col + ww > cols || h > pr) return null
+        val page = me.row / pr
+        if ((me.row + h - 1) / pr != page) return null
+        val small = { it: HomeItem -> it.isPlaced && it.id != id && it.w == 1 && it.h == 1 }
+        val inArea = { it: HomeItem -> it.col in me.col until me.col + ww && it.row in me.row until me.row + h }
+        // A larger item in the way: no room to grow.
+        val big = items.filter { it.isPlaced && it.id != id && !small(it) }
+        val area = HashSet<Long>()
+        for (r in me.row until me.row + h) for (c in me.col until me.col + ww) area += key(c, r)
+        if (cellsOf(big, cols, -1L).any { it in area }) return null
+        val pushed = items.filter { small(it) && inArea(it) }.sortedWith(compareBy({ it.row }, { it.col }))
+        if (pushed.isEmpty()) return emptyMap()
+        val taken = cellsOf(items.filter { it.id != id && !(small(it) && inArea(it)) }, cols, -1L)
+        taken += area
+        val plan = HashMap<Long, Pair<Int, Int>>()
+        val queue = ArrayDeque(pushed)
+        // This page first, from the widget on; then the pages after it, skipping home.
+        for (r in me.row until (page + 1) * pr) for (c in 0 until cols) {
+            if (queue.isEmpty()) break
+            if (key(c, r) in taken) continue
+            plan[queue.removeFirst().id] = c to r; taken += key(c, r)
+        }
+        var p = page + 1
+        while (queue.isNotEmpty() && p < 1000) {
+            if (p != homePage) for (r in p * pr until (p + 1) * pr) for (c in 0 until cols) {
+                if (queue.isEmpty()) break
+                if (key(c, r) in taken) continue
+                plan[queue.removeFirst().id] = c to r; taken += key(c, r)
+            }
+            p++
+        }
+        return plan
+    }
+
+    /** Grows or shrinks item [id] where it is, moving the apps under it out of the way. */
+    fun resizePushing(id: Long, w: Int, h: Int, cols: Int): Boolean {
+        val plan = resizePushPlan(id, w, h, cols) ?: return false
+        val ww = w.coerceIn(1, cols)
+        save(items.map {
+            when {
+                it.id == id -> it.copy(w = ww, h = h)
+                else -> plan[it.id]?.let { (c, r) -> it.copy(col = c, row = r) } ?: it
+            }
+        })
+        return true
+    }
+
+    /**
      * Moves page [from] to position [to] among the pages, with everything on it; the pages between shift over by one.
      * [count] is how many pages there are, empty ones included.
      */
@@ -524,7 +580,7 @@ class HomeLayout(private val prefs: Prefs) {
     fun sortAppPages(cols: Int, order: Comparator<HomeItem>) {
         val pr = pageRows
         if (pr <= 0) return
-        val loose = items.filter { it.isPlaced && it.row / pr != homePage && it.w == 1 && it.h == 1 && (it.isApp || it.isFolder) }
+        val loose = items.filter { it.isPlaced && it.row / pr != homePage && it.w == 1 && it.h == 1 && it.isApp }
         if (loose.isEmpty()) return
         val looseIds = loose.map { it.id }.toSet()
         val blocked = cellsOf(items.filter { it.id !in looseIds }, cols, -1L)
