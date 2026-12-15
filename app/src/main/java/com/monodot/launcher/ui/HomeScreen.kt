@@ -306,8 +306,12 @@ fun HomeScreen(
         // rows, so the first row starts just under the status bar and the last ends just above the navigation bar.
         // Icons and widgets keep their size; only the space between them grows, and never by much.
         val spanRows = usedRows - firstUsed
-        val spread = if (paged || spanRows < 2 || contentH >= roomH) 0.dp
-            else minOf((roomH - contentH) / (spanRows - 1), cell * 0.12f)
+        // With pages every page has the same grid, so its rows are spread to fill the whole page, top to bottom.
+        val spread = when {
+            paged -> if (fitRows < 2) 0.dp else ((roomH - fullCell * fitRows) / (fitRows - 1)).coerceAtLeast(0.dp)
+            spanRows < 2 || contentH >= roomH -> 0.dp
+            else -> minOf((roomH - contentH) / (spanRows - 1), cell * 0.12f)
+        }
         val gridY = when {
             paged || usedRows == 0 -> 0.dp
             // Fits: the last row ends right above the navigation bar.
@@ -362,7 +366,7 @@ fun HomeScreen(
         }
         fun basePx(col: Int, row: Int): Offset = if (paged) {
             val pg = row / fitRows
-            Offset(pg * pageWpx + col * cellPx, (row - pg * fitRows) * cellPx)
+            Offset(pg * pageWpx + col * cellPx, (row - pg * fitRows) * (cellPx + spreadPx))
         } else Offset(col * cellPx, rowTopPx(row))
         fun cellOffset(c: Int, r: Int): IntOffset {
             val b = basePx(c, r)
@@ -387,7 +391,7 @@ fun HomeScreen(
                 val cx = local.x + scroll.value
                 val pg = floor((cx + hPadPx) / pageWpx).toInt().coerceIn(0, max(pageCountNow - 1, 0))
                 val c = floor((cx - pg * pageWpx) / cellPx).toInt().coerceIn(0, cols - 1)
-                val r = floor(local.y / cellPx).toInt().coerceIn(0, fitRows - 1)
+                val r = floor(local.y / (cellPx + spreadPx)).toInt().coerceIn(0, fitRows - 1)
                 return c to pg * fitRows + r
             }
             val c = floor(local.x / cellPx).toInt().coerceIn(0, cols - 1)
@@ -490,7 +494,7 @@ fun HomeScreen(
                 val cy = b.y + drag.value.y
                 val pg = floor((cx + m.w * cellPx / 2f + hPadPx) / pageWpx).toInt().coerceIn(0, max(pageCountNow - 1, 0))
                 val c = ((cx - pg * pageWpx) / cellPx).roundToInt().coerceIn(0, cols - m.w)
-                val r = (cy / cellPx).roundToInt().coerceIn(0, max(fitRows - m.h, 0))
+                val r = (cy / (cellPx + spreadPx)).roundToInt().coerceIn(0, max(fitRows - m.h, 0))
                 return c to pg * fitRows + r
             }
             val c = ((m.col * cellPx + drag.value.x) / cellPx).roundToInt().coerceIn(0, cols - m.w)
@@ -664,7 +668,6 @@ fun HomeScreen(
                                 enter = { enter.value },
                                 translate = if (isMoving || pl.item.id == settlingId) ({ drag.value }) else ({ Offset.Zero }),
                                 height = when {
-                                    paged -> null
                                     pl.row in compactRows && shown.h == 1 -> cell * searchRow
                                     round -> cell * shown.h
                                     else -> cell * shown.h + spread * (shown.h - 1)
@@ -673,9 +676,9 @@ fun HomeScreen(
                                     !paged -> ({ IntOffset((pl.col * cellPx).roundToInt(), (rowTopPx(pl.row) + if (round) spreadPx * (shown.h - 1) / 2f else 0f).roundToInt()) })
                                     isMoving || pl.item.id == settlingId -> ({
                                         val b = basePx(pl.col, pl.row)
-                                        IntOffset((b.x - scroll0).roundToInt(), b.y.roundToInt())
+                                        IntOffset((b.x - scroll0).roundToInt(), (b.y + if (round) spreadPx * (shown.h - 1) / 2f else 0f).roundToInt())
                                     })
-                                    else -> ({ cellOffset(pl.col, pl.row) })
+                                    else -> ({ cellOffset(pl.col, pl.row) + IntOffset(0, if (round) (spreadPx * (shown.h - 1) / 2f).roundToInt() else 0) })
                                 },
                                 lifted = isMoving && (dragging || resizing),
                                 locked = movingId != null && !isMoving,
