@@ -584,7 +584,10 @@ fun HomeScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = maxHeight)
+                    // Exactly one screen tall. The grid keeps a spare row below the last one for drops, and if
+                    // that row made home taller than the screen, a swipe up would first scroll home up under the
+                    // status bar before opening the drawer, and it would stay there until the next pull down.
+                    .height(maxHeight)
                     .pointerInput(movingId != null) {
                         if (movingId != null) detectTapGestures(onTap = { exitMove() })
                         else detectTapGestures(
