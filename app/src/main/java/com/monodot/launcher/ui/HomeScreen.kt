@@ -256,16 +256,23 @@ fun HomeScreen(
         val maxWidth = this.maxWidth
         val maxHeight = this.maxHeight
         val cols = prefs.homeColumns.coerceIn(3, 6)
-        val hPad = 12.dp
-        val cell = (maxWidth - hPad * 2) / cols
-        val cellPx = with(density) { cell.toPx() }
-        val fitRows = floor(((maxHeight - topInset - bottomInset - 18.dp) / cell)).toInt().coerceAtLeast(1)
+        val fullCell = (maxWidth - 12.dp * 2) / cols
+        // The room between the status bar and the navigation bar.
+        val roomH = maxHeight - topInset - bottomInset - 18.dp
+        val fitRows = floor((roomH / fullCell)).toInt().coerceAtLeast(1)
         // Home screen only splits home into pages you swipe sideways. Otherwise home is one page, exactly as before.
         val paged = prefs.homeOnly
         val pageWpx = with(density) { maxWidth.toPx() }
-        val hPadPx = with(density) { hPad.toPx() }
 
         val items = vm.layout.items
+        val usedRows = items.filter { it.isPlaced }.maxOfOrNull { it.row + it.h } ?: 0
+        // When the home holds more rows than fit (say a search bar under the dock), everything shrinks a little
+        // so it all stays between the status bar and the navigation bar. Positions never change, so taking the
+        // extra row away brings the layout back exactly as it was.
+        val cell = if (!paged && usedRows > fitRows) minOf(fullCell, roomH / usedRows) else fullCell
+        val hPad = (maxWidth - cell * cols) / 2
+        val cellPx = with(density) { cell.toPx() }
+        val hPadPx = with(density) { hPad.toPx() }
         LaunchedEffect(items, cols, fitRows, paged) {
             vm.layout.pageRows = if (paged) fitRows else 0
             vm.layout.ensurePlaced(cols, fitRows)
@@ -274,7 +281,6 @@ fun HomeScreen(
             items.filter { it.isPlaced && (!it.isApp || appsByKey.containsKey(it.appKey)) }
                 .map { Placed(it, it.col.coerceIn(0, cols - 1), it.row, it.w.coerceIn(1, cols - it.col.coerceIn(0, cols - 1)), it.h) }
         }
-        val usedRows = items.filter { it.isPlaced }.maxOfOrNull { it.row + it.h } ?: 0
         val gridRows = if (paged) fitRows else max(fitRows, usedRows)
         val placedNow by rememberUpdatedState(placed)
         val gridRowsNow by rememberUpdatedState(gridRows)
@@ -541,8 +547,9 @@ fun HomeScreen(
                     }
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                    .padding(bottom = 10.dp),
-                verticalArrangement = Arrangement.Bottom,
+                    .padding(top = 6.dp, bottom = 10.dp),
+                // The first row sits right under the status bar.
+                verticalArrangement = Arrangement.Top,
             ) {
                 Box(
                     Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)
