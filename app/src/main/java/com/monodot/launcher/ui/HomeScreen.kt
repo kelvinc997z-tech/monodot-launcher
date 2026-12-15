@@ -811,8 +811,8 @@ private fun PlacedItem(
                 app = app, iconSize = iconSize, style = prefs.iconStyle, shape = prefs.iconShape,
                 showLabel = labels, labelFont = prefs.labelFont, labelSize = homeSize,
                 onOpen = { v, r -> vm.launch(app, v, r) },
-                // Two lines, with a long word made a little smaller rather than cut; every tile keeps room for two so icons line up.
-                labelLines = 2,
+                // Up to three lines, like the drawer; every tile keeps room for two so icons line up, and a third spills into the gap.
+                labelLines = 3,
                 labelHeight = homeSize.let { sz ->
                     if (prefs.labelFont == com.monodot.launcher.data.LabelFont.DOTS) ((sz / 9f).coerceIn(1.1f, 2.4f) * 16f).dp else (sz * 2.35f).dp
                 },
