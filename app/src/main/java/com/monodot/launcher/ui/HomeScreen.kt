@@ -703,7 +703,7 @@ fun HomeScreen(
             val cy = b.y + drag.value.y + fix.y
             val (tc, tr) = targetCell(m)
             val t = basePx(tc, tr)
-            return kotlin.math.abs(cx - t.x) < cellPx * 0.24f && kotlin.math.abs(cy - t.y) < (cellPx + spreadPx) * 0.24f
+            return kotlin.math.abs(cx - t.x) < cellPx * 0.32f && kotlin.math.abs(cy - t.y) < (cellPx + spreadPx) * 0.32f
         }
         fun targetSize(m: Placed): Pair<Int, Int> {
             val w = ((m.w * cellPx + grow.value.x) / cellPx).roundToInt().coerceIn(1, cols - m.col)
@@ -860,11 +860,13 @@ fun HomeScreen(
             if (dropCentered && canFold) {
                 // Hovering on an app: keep things where they are, and offer a folder after a moment.
                 reflow = emptyMap()
-                delay(420)
+                delay(380)
                 mergeReady = true
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 return@LaunchedEffect
             }
-            delay(110)
+            // Wait a little before making way, so passing over an app on the way to its middle doesn't push it aside.
+            delay(if (canFold) 340L else 110L)
             reflow = if (pageAllows(m, tr)) vm.layout.reflowPlan(m.item.id, tc, tr, cols) ?: emptyMap() else emptyMap()
         }
 
