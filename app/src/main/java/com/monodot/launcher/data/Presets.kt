@@ -20,7 +20,8 @@ object Presets {
     private val skipTop = setOf("presets", "drawer-blur.png", "drawer-blur.tmp")
     private const val MAX_FILE = 8L * 1024 * 1024
 
-    data class Saved(val name: String, val file: File, val savedAt: Long)
+    /** A saved preset: a file in [FOLDER] ([uri]), or one kept inside Monodot by an older version ([file]). */
+    data class Saved(val name: String, val savedAt: Long, val uri: Uri? = null, val file: File? = null)
 
     private fun dir(context: Context) = File(context.filesDir, "presets").apply { mkdirs() }
 
@@ -56,22 +57,28 @@ object Presets {
             .put("files", files)
     }
 
-    /** Folder in the phone's storage where saved presets also go, so they're easy to find and copy. */
+    /** Folder in the phone's storage where presets are saved as files, so they're easy to find and copy. */
     const val FOLDER = "Documents/Monodot"
+    private const val REL = "Documents/Monodot/"
 
-    /** Saves the setup inside Monodot, and a copy in [FOLDER]. Returns (saved, copied to the folder). */
-    fun save(context: Context, name: String): Pair<Boolean, Boolean> {
+    /** True where presets go to [FOLDER]. Older Android keeps them inside Monodot instead. */
+    val usesFolder get() = android.os.Build.VERSION.SDK_INT >= 29
+
+    private fun stamp() = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+    private fun fileName(name: String) =
+        "${name.replace(Regex("[^A-Za-z0-9 _.-]"), "_").take(40).trim().ifBlank { "Preset" }} ${stamp()}.json"
+
+    /** Saves the setup as a .json file in [FOLDER] (inside Monodot on Android 9 and older). */
+    fun save(context: Context, name: String): Boolean {
         val clean = name.trim().ifBlank { "Preset" }
-        val text = runCatching { build(context, clean).toString() }.getOrNull() ?: return false to false
-        val ok = runCatching { File(dir(context), "p-${System.currentTimeMillis()}.json").writeText(text); true }.getOrDefault(false)
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
-        val fileName = "${clean.replace(Regex("[^A-Za-z0-9 _.-]"), "_").take(40).trim()} $stamp.json"
-        return ok to toFolder(context, fileName, text)
+        val text = runCatching { build(context, clean).toString() }.getOrNull() ?: return false
+        return if (usesFolder) toFolder(context, fileName(clean), text)
+        else runCatching { File(dir(context), "p-${System.currentTimeMillis()}.json").writeText(text); true }.getOrDefault(false)
     }
 
     /** Writes a file into [FOLDER] (Android 10 and newer, which needs no storage permission for it). */
     private fun toFolder(context: Context, fileName: String, text: String): Boolean = runCatching {
-        if (android.os.Build.VERSION.SDK_INT < 29) return false
+        if (!usesFolder) return false
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json")
@@ -84,28 +91,72 @@ object Presets {
         wrote
     }.getOrDefault(false)
 
-    /** Saves straight into [FOLDER] under a dated name. */
-    fun exportToFolder(context: Context): Boolean = runCatching {
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
-        toFolder(context, "monodot-preset-$stamp.json", build(context, "Exported").toString())
-    }.getOrDefault(false)
-
-    fun list(context: Context): List<Saved> = dir(context).listFiles().orEmpty()
-        .filter { it.name.endsWith(".json") }
-        .mapNotNull { f ->
+    /** Moves presets that older versions kept inside Monodot into [FOLDER], once. */
+    private fun migrate(context: Context) {
+        if (!usesFolder) return
+        dir(context).listFiles().orEmpty().filter { it.name.endsWith(".json") }.forEach { f ->
             runCatching {
-                // Only the start of the file is read for the name, so long presets list quickly.
-                val head = f.bufferedReader().use { r -> CharArray(600).let { b -> String(b, 0, r.read(b).coerceAtLeast(0)) } }
-                val name = Regex("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(head)?.groupValues?.get(1)
-                    ?.let { JSONObject("{\"n\":\"$it\"}").getString("n") } ?: f.nameWithoutExtension
-                Saved(name, f, f.lastModified())
-            }.getOrNull()
+                val text = f.readText()
+                val name = runCatching { JSONObject(text).optString("name") }.getOrNull().orEmpty().ifBlank { "Preset" }
+                if (toFolder(context, fileName(name), text)) f.delete()
+            }
         }
-        .sortedByDescending { it.savedAt }
+    }
 
-    fun delete(saved: Saved) { runCatching { saved.file.delete() } }
+    private val nameRx = Regex("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+    private val savedRx = Regex("\"saved\"\\s*:\\s*(\\d+)")
 
-    fun read(saved: Saved): JSONObject? = runCatching { JSONObject(saved.file.readText()) }.getOrNull()?.takeIf { it.has(MARK) }
+    /** Reads just the start of a preset for its name and time, so long presets list quickly. */
+    private fun head(open: () -> java.io.InputStream?): Pair<String?, Long?> {
+        val text = open()?.bufferedReader()?.use { r -> CharArray(600).let { b -> String(b, 0, r.read(b).coerceAtLeast(0)) } } ?: return null to null
+        val name = nameRx.find(text)?.groupValues?.get(1)?.let { runCatching { JSONObject("{\"n\":\"$it\"}").getString("n") }.getOrNull() }
+        return name to savedRx.find(text)?.groupValues?.get(1)?.toLongOrNull()
+    }
+
+    /** Every saved preset, newest first. */
+    fun list(context: Context): List<Saved> {
+        migrate(context)
+        val out = mutableListOf<Saved>()
+        if (usesFolder) runCatching {
+            val base = android.provider.MediaStore.Files.getContentUri("external")
+            val cols = arrayOf(
+                android.provider.MediaStore.MediaColumns._ID,
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
+            )
+            context.contentResolver.query(
+                base, cols,
+                "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf(REL, "%.json"), null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val uri = android.content.ContentUris.withAppendedId(base, c.getLong(0))
+                    val (name, at) = runCatching { head { context.contentResolver.openInputStream(uri) } }.getOrDefault(null to null)
+                    out += Saved(name ?: c.getString(1).removeSuffix(".json"), at ?: c.getLong(2) * 1000, uri = uri)
+                }
+            }
+        }
+        dir(context).listFiles().orEmpty().filter { it.name.endsWith(".json") }.forEach { f ->
+            runCatching {
+                val (name, at) = head { f.inputStream() }
+                out += Saved(name ?: f.nameWithoutExtension, at ?: f.lastModified(), file = f)
+            }
+        }
+        return out.sortedByDescending { it.savedAt }
+    }
+
+    fun delete(context: Context, saved: Saved) {
+        runCatching {
+            saved.uri?.let { context.contentResolver.delete(it, null, null) }
+            saved.file?.delete()
+        }
+    }
+
+    fun read(context: Context, saved: Saved): JSONObject? = runCatching {
+        val text = saved.uri?.let { u -> context.contentResolver.openInputStream(u)?.use { it.readBytes().toString(Charsets.UTF_8) } }
+            ?: saved.file?.readText() ?: return null
+        JSONObject(text)
+    }.getOrNull()?.takeIf { it.has(MARK) }
 
     fun export(context: Context, uri: Uri): Boolean = runCatching {
         val text = build(context, "Exported").toString()
@@ -117,11 +168,6 @@ object Presets {
         val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return null
         JSONObject(text)
     }.getOrNull()?.takeIf { it.has(MARK) }
-
-    /** Keeps an imported preset in the list too, so it can be loaded again later. */
-    fun keep(context: Context, preset: JSONObject) {
-        runCatching { File(dir(context), "p-${System.currentTimeMillis()}.json").writeText(preset.toString()) }
-    }
 
     /** Replaces the current setup with [preset]. Monodot has to restart afterwards to show it. */
     fun apply(context: Context, preset: JSONObject): Boolean = runCatching {
