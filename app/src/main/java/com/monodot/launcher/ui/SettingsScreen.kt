@@ -245,21 +245,21 @@ fun SettingsScreen(
                         item {
                             SwitchRow(
                                 "Home screen only", prefs.homeOnly,
-                                "Your first home page stays as it is. Every other app goes on the pages after it, which you swipe left and right. Swiping up only searches. Turning this off puts your home back as it was.",
+                                "Your first home page stays as it is. Every other app goes on the pages after it, which you swipe left and right. Turning this off puts your home back as it was.",
                             ) { vm.setHomeOnly(it) }
                         }
-                        if (prefs.homeOnly) item { SwitchRow("Page dots", prefs.pageDots, "The small dots at the bottom that show which page you're on") { prefs.pageDots = it } }
+                        if (prefs.homeOnly) item { SwitchRow("Hide page dots", !prefs.pageDots, "The small dots at the bottom that show which page you're on") { prefs.pageDots = !it } }
                         if (!prefs.homeOnly) item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
                         item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText) { prefs.drawerText = it } }
-            item {
+            if (!prefs.homeOnly) item {
                 SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..1f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
                     prefs.menuOpacity = 1f - it
                 }
             }
-            item {
+            if (!prefs.homeOnly) item {
                 SwitchRow("Blur", prefs.menuBlur, "Frosts the wallpaper and home screen behind the drawer") { prefs.menuBlur = it }
             }
-            if (prefs.menuBlur && Build.VERSION.SDK_INT >= 30 && !lockOn && BlurState.liveWallpaperApp(context) != null) item {
+            if (!prefs.homeOnly && prefs.menuBlur && Build.VERSION.SDK_INT >= 30 && !lockOn && BlurState.liveWallpaperApp(context) != null) item {
                 val ctx = context
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Turn on Monodot in Accessibility so the blur can follow your wallpaper", color = p.fg3, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -267,7 +267,7 @@ fun SettingsScreen(
                     PillButton("Turn on") { ctx.startSafely(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 }
             }
-            if (prefs.menuBlur) item {
+            if (prefs.menuBlur && !prefs.homeOnly) item {
                 SliderRow("Blur strength", prefs.blurStrength, 0.1f..1f, valueText = "${(prefs.blurStrength * 100).roundToInt()}%") { prefs.blurStrength = it }
             }
             if (prefs.drawerLayout == DrawerLayout.GRID && !prefs.homeOnly) item {
@@ -278,8 +278,8 @@ fun SettingsScreen(
                 SliderRow("Text size", prefs.drawerLabelSize, 9f..18f, steps = 8, valueText = "${prefs.drawerLabelSize.roundToInt()}") { prefs.drawerLabelSize = it }
             }
             if (!prefs.homeOnly) item { SwitchRow("Search bar", prefs.drawerSearch, "Hide it for a cleaner drawer. Swiping up to search still works.") { prefs.drawerSearch = it } }
-            if (prefs.drawerSearch || prefs.homeOnly) item { SwitchRow("Search bar at the bottom", prefs.drawerSearchBottom) { prefs.drawerSearchBottom = it } }
-            item { SwitchRow("Open keyboard with the drawer", prefs.drawerAutoKeyboard) { prefs.drawerAutoKeyboard = it } }
+            if (prefs.drawerSearch && !prefs.homeOnly) item { SwitchRow("Search bar at the bottom", prefs.drawerSearchBottom) { prefs.drawerSearchBottom = it } }
+            if (!prefs.homeOnly) item { SwitchRow("Open keyboard with the drawer", prefs.drawerAutoKeyboard) { prefs.drawerAutoKeyboard = it } }
             item {
                 val n = vm.apps.count { it.key in prefs.hiddenApps }
                 Column(Modifier.padding(vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.card).padding(vertical = 6.dp)) {
@@ -341,11 +341,12 @@ fun SettingsScreen(
                         }
                 }
                 SettingsTab.GESTURES -> {
-                        item { ChoiceRow("Swipe up", SwipeAction.entries.map { it to it.label }, prefs.swipeUp) { prefs.swipeUp = it } }
-            item { ChoiceRow("Swipe down", SwipeAction.entries.map { it to it.label }, prefs.swipeDown) { prefs.swipeDown = it } }
+                        val swipes = SwipeAction.entries.filter { !prefs.homeOnly || it != SwipeAction.DRAWER }.map { it to it.label }
+                        item { ChoiceRow("Swipe up", swipes, prefs.swipeUp) { prefs.swipeUp = it } }
+            item { ChoiceRow("Swipe down", swipes, prefs.swipeDown) { prefs.swipeDown = it } }
             item {
                 ChoiceRow(
-                    "Double tap", TapAction.entries.map { it to it.label }, prefs.doubleTap,
+                    "Double tap", TapAction.entries.filter { !prefs.homeOnly || it != TapAction.DRAWER }.map { it to it.label }, prefs.doubleTap,
                     subtitle = if (prefs.doubleTap == TapAction.LOCK && !lockOn) "Locking needs Monodot turned on in Accessibility. It only turns the screen off." else null,
                 ) { prefs.doubleTap = it }
             }

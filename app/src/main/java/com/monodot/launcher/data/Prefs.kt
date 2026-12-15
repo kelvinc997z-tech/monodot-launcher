@@ -112,14 +112,27 @@ class Prefs(context: Context) {
     var homeLabelSizes by mapPref("home_label_sizes")
 
     // Gestures
-    var swipeUp by enumPref("swipe_up", SwipeAction.DRAWER)
+    // Each home mode keeps its own gestures. Home screen only has no app drawer to open.
+    var swipeUpDrawer by enumPref("swipe_up", SwipeAction.DRAWER)
+    var swipeUpHome by enumPref("swipe_up_home", SwipeAction.SEARCH)
+    var swipeUp: SwipeAction
+        get() = if (homeOnly) swipeUpHome.let { if (it == SwipeAction.DRAWER) SwipeAction.SEARCH else it } else swipeUpDrawer
+        set(v) { if (homeOnly) swipeUpHome = v else swipeUpDrawer = v }
     /** Every app lives on the home screen and there is no app list: swiping up only searches. */
     var homeOnly by boolPref("home_only", false)
     var pageDots by boolPref("page_dots", true)
     /** Home item ids that Home screen only added, taken off again when it is turned off. */
     var homeOnlyAdded by stringSetPref("home_only_added")
-    var swipeDown by enumPref("swipe_down", SwipeAction.NOTIFICATIONS)
-    var doubleTap by enumPref("double_tap", TapAction.LOCK)
+    var swipeDownDrawer by enumPref("swipe_down", SwipeAction.NOTIFICATIONS)
+    var swipeDownHome by enumPref("swipe_down_home", SwipeAction.NOTIFICATIONS)
+    var swipeDown: SwipeAction
+        get() = if (homeOnly) swipeDownHome.let { if (it == SwipeAction.DRAWER) SwipeAction.NONE else it } else swipeDownDrawer
+        set(v) { if (homeOnly) swipeDownHome = v else swipeDownDrawer = v }
+    var doubleTapDrawer by enumPref("double_tap", TapAction.LOCK)
+    var doubleTapHome by enumPref("double_tap_home", TapAction.LOCK)
+    var doubleTap: TapAction
+        get() = if (homeOnly) doubleTapHome.let { if (it == TapAction.DRAWER) TapAction.NONE else it } else doubleTapDrawer
+        set(v) { if (homeOnly) doubleTapHome = v else doubleTapDrawer = v }
 
     // Weather
     var weatherCity by stringPref("weather_city", "")
