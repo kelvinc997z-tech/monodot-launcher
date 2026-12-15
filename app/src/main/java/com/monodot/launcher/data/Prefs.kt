@@ -99,6 +99,8 @@ class Prefs(context: Context) {
     var drawerSearch by boolPref("drawer_search", true)
     // The Monodot wallpaper last set on the home screen: name|accent|the phone's wallpaper id at the time.
     var stockWallpaper by stringPref("stock_wallpaper", "")
+    /** The colour version picked for each built-in wallpaper, by its name. */
+    var wallTones by mapPref("wall_tones")
     // A picture chosen to stand in for the wallpaper in the blur: path|the phone's wallpaper id at the time.
     var blurPicture by stringPref("blur_picture", "")
     var drawerAutoKeyboard by boolPref("drawer_keyboard", false)
@@ -127,6 +129,10 @@ class Prefs(context: Context) {
     /** The drawer text size for one app: its own if you set one, otherwise the drawer's. */
     fun drawerSizeFor(key: String): Float = labelSizes[key]?.toFloatOrNull() ?: drawerLabelSize
     /** The home text size for one app: its own if you set one, otherwise home's. */
+    fun toneFor(wallpaper: String): Int = wallTones[wallpaper]?.toIntOrNull() ?: 0
+    fun setTone(wallpaper: String, variant: Int) {
+        wallTones = if (variant == 0) wallTones - wallpaper else wallTones + (wallpaper to variant.toString())
+    }
     fun homeSizeFor(key: String): Float = homeLabelSizes[key]?.toFloatOrNull() ?: labelSize
     fun setHomeSize(key: String, size: Float?) {
         homeLabelSizes = if (size == null) homeLabelSizes - key else homeLabelSizes + (key to "%.1f".format(java.util.Locale.US, size))

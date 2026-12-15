@@ -216,7 +216,7 @@ object I18n {
         "Remove" to "Hapus",
         "Remove from home" to "Hapus dari layar utama",
         "Rename" to "Ganti nama",
-        "Brightness" to "Kecerahan",
+        "Brightness" to "Kecerahan", "Original" to "Asli", "Ocean" to "Samudra", "Forest" to "Hutan", "Ember" to "Bara", "Rose" to "Mawar", "Violet" to "Ungu", "Gold" to "Emas",
         "Use home size" to "Pakai ukuran beranda",
         "The drawer has its own setting." to "Laci aplikasi punya setelan sendiri.",
         "Restyle icon" to "Ubah gaya ikon",

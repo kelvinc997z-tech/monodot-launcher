@@ -173,8 +173,9 @@ class LiveDots(private val w: Int, private val h: Int, private val ink: Int, pri
             }
             val wp = runCatching { StockWallpaper.valueOf(sp.getString(PREF_STOCK, StockWallpaper.FIELD.name)!!) }.getOrDefault(StockWallpaper.FIELD)
             val bmp = runCatching { wp.render(w, h, accent) }.getOrNull()
-            val ink = if (wp.light) Color.rgb(20, 20, 20) else Color.rgb(235, 235, 235)
-            return Triple(bmp, ink, if (wp.light) Color.rgb(236, 234, 229) else Color.rgb(6, 6, 6))
+            val tone = WallTone.of(accent)
+            val ink = tone.map(if (wp.light) Color.rgb(20, 20, 20) else Color.rgb(235, 235, 235))
+            return Triple(bmp, ink, tone.map(if (wp.light) Color.rgb(236, 234, 229) else Color.rgb(6, 6, 6)))
         }
 
         fun decodeCover(path: String, w: Int, h: Int): Bitmap? = runCatching {
@@ -311,7 +312,7 @@ class MonodotLiveWallpaper : WallpaperService() {
                 val moving = LiveDots.movingDesign(sp)
                 // A moving design is drawn fresh every frame; only its film grain is made once.
                 val (bmp, ink, plainColor) = if (moving != null) {
-                    Triple(null, if (moving.light) Color.rgb(20, 20, 20) else Color.rgb(235, 235, 235), Color.BLACK)
+                    Triple(null, WallTone.of(accent).map(if (moving.light) Color.rgb(20, 20, 20) else Color.rgb(235, 235, 235)), Color.BLACK)
                 } else LiveDots.base(this@MonodotLiveWallpaper, sp, w, h)
                 val grain = moving?.let { wp ->
                     val probe = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
@@ -328,7 +329,7 @@ class MonodotLiveWallpaper : WallpaperService() {
                     design = moving
                     designAccent = accent
                     grainLayer = grain
-                    dots = LiveDots(w, h, ink, accent)
+                    dots = LiveDots(w, h, ink, WallTone.dotOf(accent))
                     touch.reset(w, h)
                     owner = 0
                     old?.recycle()

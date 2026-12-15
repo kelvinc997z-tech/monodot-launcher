@@ -60,10 +60,17 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
      * Without [withGrain] the film grain is left out (it is costly to make every frame) and its strength
      * is returned instead, so a caller can lay a ready-made grain layer on top.
      */
-    fun paint(c: Canvas, w: Int, h: Int, accent: Int, t: Float, withGrain: Boolean, touch: WallTouch? = null): Grain? {
+    fun paint(c: Canvas, w: Int, h: Int, accentIn: Int, t: Float, withGrain: Boolean, touch: WallTouch? = null): Grain? {
+        // A colour choice reshades every colour of the design, and the small dot takes the choice's own colour.
+        val tn = WallTone.of(accentIn)
+        val accent = WallTone.dotOf(accentIn)
+        fun tc(r: Int, g: Int, b: Int) = tn.map(Color.rgb(r, g, b))
+        fun tca(a: Int, r: Int, g: Int, b: Int) = tn.map(Color.argb(a, r, g, b))
+        val tWhite = tn.map(Color.WHITE)
+        val tBlack = tn.map(Color.BLACK)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val bg = if (light) Color.rgb(236, 234, 229) else Color.rgb(6, 6, 6)
-        val ink = if (light) Color.rgb(20, 20, 20) else Color.rgb(235, 235, 235)
+        val bg = if (light) tc(236, 234, 229) else tc(6, 6, 6)
+        val ink = if (light) tc(20, 20, 20) else tc(235, 235, 235)
         c.drawColor(bg)
         // Pitch scales with the screen so the pattern looks the same on any phone.
         val pitch = min(w, h) / 34f
@@ -120,30 +127,30 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
 
         when (this) {
             BLOOM -> {
-                c.drawColor(Color.rgb(250, 244, 236))
+                c.drawColor(tc(250, 244, 236))
                 // Big soft colours that drift through each other; each one can be dragged around.
                 val blobs = listOf(
                     floatArrayOf(0.22f, 0.26f, 0.78f, 17f, 0f), floatArrayOf(0.82f, 0.5f, 0.8f, 21f, 1.3f),
                     floatArrayOf(0.35f, 0.86f, 0.7f, 19f, 2.6f), floatArrayOf(0.78f, 0.12f, 0.5f, 23f, 3.9f),
                 )
-                val cols = intArrayOf(Color.rgb(255, 104, 84), Color.rgb(150, 120, 255), Color.rgb(255, 196, 40), Color.rgb(60, 200, 190))
+                val cols = intArrayOf(tc(255, 104, 84), tc(150, 120, 255), tc(255, 196, 40), tc(60, 200, 190))
                 blobs.forEachIndexed { i, b ->
                     val x = w * (b[0] + 0.07f * s(b[3], b[4])); val y = h * (b[1] + 0.04f * s(b[3] * 1.3f, b[4] + 1f))
                     held(i + 1, x, y, w * 0.26f) { softGlow(c, x, y, w * b[2], cols[i], 0.95f) }
                 }
-                grid { x, y, u, v -> dot(x, y, maxR * 0.32f, Color.WHITE, 0.32f + 0.2f * v) }
+                grid { x, y, u, v -> dot(x, y, maxR * 0.32f, tWhite, 0.32f + 0.2f * v) }
                 val bx = w * 0.8f; val by = h * 0.76f
                 held(9, bx, by, w * 0.07f) {
-                    dot(bx, by, w * 0.05f, Color.rgb(20, 20, 20))
-                    dot(bx, by, w * 0.016f, Color.WHITE)
+                    dot(bx, by, w * 0.05f, tc(20, 20, 20))
+                    dot(bx, by, w * 0.016f, tWhite)
                 }
                 g(0.07f, dark = true)
             }
             POP -> {
-                c.drawColor(Color.rgb(245, 241, 232))
+                c.drawColor(tc(245, 241, 232))
                 val u = w * 0.3f
-                val red = Color.rgb(238, 62, 46); val yellow = Color.rgb(255, 194, 0)
-                val blue = Color.rgb(38, 92, 238); val green = Color.rgb(34, 186, 120)
+                val red = tc(238, 62, 46); val yellow = tc(255, 194, 0)
+                val blue = tc(38, 92, 238); val green = tc(34, 186, 120)
                 val rx = w * 0.32f + u * 0.06f * s(13f); val ry = h * 0.27f + u * 0.05f * s(11f, 1f)
                 held(1, rx, ry, w * 0.22f) { dot(rx, ry, w * 0.22f, red) }
                 val yx = w * 0.5f; val yy = h * 0.42f + u * 0.06f * s(12f, 2f)
@@ -158,24 +165,24 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 held(4, gx, gy, w * 0.08f) { dot(gx, gy, w * 0.08f, green) }
                 val kx = w * 0.72f; val ky = h * 0.17f
                 held(5, kx + pitch, ky + pitch, pitch * 2.2f) {
-                    for (a in 0..2) for (b in 0..2) dot(kx + a * pitch, ky + b * pitch, pitch * 0.32f, Color.rgb(20, 20, 20))
+                    for (a in 0..2) for (b in 0..2) dot(kx + a * pitch, ky + b * pitch, pitch * 0.32f, tc(20, 20, 20))
                 }
-                hair(c, w * 0.32f, h * 0.55f, u * 0.3f, Color.argb(120, 0, 0, 0), w)
+                hair(c, w * 0.32f, h * 0.55f, u * 0.3f, tca(120, 0, 0, 0), w)
                 g(0.09f, dark = true)
             }
             CANDY -> {
-                c.drawColor(Color.rgb(252, 250, 246))
+                c.drawColor(tc(252, 250, 246))
                 val hsv = FloatArray(3)
                 grid { x, y, u, v ->
                     hsv[0] = ((u * 140f + v * 220f + t * 18f) % 360f + 360f) % 360f
                     hsv[1] = 0.62f; hsv[2] = 1f
                     val wave = sin((u * 3f + v * 5f) * 2.2f - t * 1.3f) * 0.5f + 0.5f
-                    dot(x, y, maxR * (0.35f + 0.6f * wave), Color.HSVToColor(hsv), 0.95f)
+                    dot(x, y, maxR * (0.35f + 0.6f * wave), tn.map(Color.HSVToColor(hsv)), 0.95f)
                 }
             }
             LAGOON -> {
-                vertical(c, w, h, Color.rgb(40, 200, 205), Color.rgb(48, 96, 230))
-                softGlow(c, w * 0.85f, h * 0.08f, w * 0.7f, Color.rgb(255, 250, 210), 0.55f)
+                vertical(c, w, h, tc(40, 200, 205), tc(48, 96, 230))
+                softGlow(c, w * 0.85f, h * 0.08f, w * 0.7f, tc(255, 250, 210), 0.55f)
                 val rnd = Random(5)
                 val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = w / 300f }
                 // Bubbles rise and wrap around; push them, flick them, they bob back.
@@ -187,16 +194,16 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                     val y = ((h * rnd.nextFloat() - t * speed) % span + span) % span - 2 * r
                     val x = x0 + w * 0.02f * s(5f + i, i.toFloat())
                     held(10 + i, x, y, r) {
-                        dot(x, y, r, Color.WHITE, 0.16f)
-                        ring.color = Color.argb(170, 255, 255, 255)
+                        dot(x, y, r, tWhite, 0.16f)
+                        ring.color = tca(170, 255, 255, 255)
                         c.drawCircle(x, y, r, ring)
-                        dot(x - r * 0.38f, y - r * 0.38f, r * 0.16f, Color.WHITE, 0.85f)
+                        dot(x - r * 0.38f, y - r * 0.38f, r * 0.16f, tWhite, 0.85f)
                     }
                 }
                 g(0.06f)
             }
             SUNSET -> {
-                vertical(c, w, h, Color.rgb(255, 150, 96), Color.rgb(150, 92, 220))
+                vertical(c, w, h, tc(255, 150, 96), tc(150, 92, 220))
                 val cx = w * 0.5f; val cy = h * 0.42f + h * 0.01f * s(14f); val r = w * 0.3f
                 val p = push(1, cx, cy, r)
                 val sx = cx + p.dx; val sy = cy + p.dy
@@ -206,12 +213,12 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                     var xx = pitch / 2f
                     while (xx < w) {
                         val d = hypot(xx - sx, yy - sy)
-                        if (d < r * p.scale) dot(xx, yy, maxR * (0.5f + 0.45f * (1f - d / r)), Color.rgb(255, 232, 130))
+                        if (d < r * p.scale) dot(xx, yy, maxR * (0.5f + 0.45f * (1f - d / r)), tc(255, 232, 130))
                         xx += pitch
                     }
                     yy += pitch
                 }
-                val hills = intArrayOf(Color.rgb(246, 120, 150), Color.rgb(196, 84, 160), Color.rgb(112, 60, 170))
+                val hills = intArrayOf(tc(246, 120, 150), tc(196, 84, 160), tc(112, 60, 170))
                 for (i in hills.indices) {
                     val base = h * (0.62f + i * 0.11f)
                     val amp = h * 0.04f
@@ -227,10 +234,10 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 g(0.07f)
             }
             CONFETTI -> {
-                c.drawColor(Color.rgb(250, 247, 240))
+                c.drawColor(tc(250, 247, 240))
                 val palette = intArrayOf(
-                    Color.rgb(238, 62, 46), Color.rgb(255, 190, 0), Color.rgb(38, 92, 238),
-                    Color.rgb(34, 186, 120), Color.rgb(255, 120, 180), Color.rgb(255, 128, 32),
+                    tc(238, 62, 46), tc(255, 190, 0), tc(38, 92, 238),
+                    tc(34, 186, 120), tc(255, 120, 180), tc(255, 128, 32),
                 )
                 val rnd = Random(21)
                 val rr = android.graphics.RectF()
@@ -252,13 +259,13 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
             }
             STACK, TOTEM -> {
                 val dark = this == TOTEM
-                c.drawColor(if (dark) Color.rgb(10, 10, 10) else Color.rgb(176, 176, 174))
-                val solid = if (dark) Color.rgb(214, 214, 210) else Color.rgb(58, 58, 58)
-                val soft = if (dark) Color.rgb(150, 150, 146) else Color.rgb(112, 112, 110)
+                c.drawColor(if (dark) tc(10, 10, 10) else tc(176, 176, 174))
+                val solid = if (dark) tc(214, 214, 210) else tc(58, 58, 58)
+                val soft = if (dark) tc(150, 150, 146) else tc(112, 112, 110)
                 val u = w * 0.3f
                 val cx = w * (if (dark) 0.54f else 0.47f)
-                val hairA = if (dark) Color.argb(110, 255, 255, 255) else Color.argb(110, 0, 0, 0)
-                val hairB = if (dark) Color.argb(90, 255, 255, 255) else Color.argb(90, 0, 0, 0)
+                val hairA = if (dark) tca(110, 255, 255, 255) else tca(110, 0, 0, 0)
+                val hairB = if (dark) tca(90, 255, 255, 255) else tca(90, 0, 0, 0)
                 // Each piece floats on its own slow swing, and you can pick any of them up.
                 val top = h * 0.17f + u * 0.05f * s(11f)
                 val bx = u * 0.06f * s(14f, 1f)
@@ -280,7 +287,7 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                     hair(c, cx, pt, u * 0.3f, hairB, w)
                     hair(c, cx, pt + 1.1f * u, u * 0.3f, hairB, w)
                 }
-                val pale = if (dark) Color.rgb(70, 70, 68) else Color.rgb(205, 205, 203)
+                val pale = if (dark) tc(70, 70, 68) else tc(205, 205, 203)
                 val px = u * 0.08f * s(8f, 5f)
                 held(5, cx - 0.28f * u + px, pt + 1.09f * u, 0.34f * u) {
                     shape(c, Shp.CIRCLE, cx - 0.62f * u + px, pt + 0.75f * u, cx + 0.06f * u + px, pt + 1.43f * u, cx - 0.62f * u + px, 0f, cx + 0.06f * u + px, 0f, pale, transparent(pale))
@@ -290,26 +297,26 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 g(0.13f)
             }
             DRIFT -> {
-                vertical(c, w, h, Color.rgb(214, 213, 209), Color.rgb(170, 170, 167))
+                vertical(c, w, h, tc(214, 213, 209), tc(170, 170, 167))
                 val u = w * 0.3f
-                val dark = Color.rgb(44, 44, 44)
-                val mid = Color.rgb(120, 120, 118)
+                val dark = tc(44, 44, 44)
+                val mid = tc(120, 120, 118)
                 // The shapes drift past each other, each on its own path, and each can be thrown around.
                 val dx = w * 0.05f * s(17f); val dyy = h * 0.02f * s(13f, 1f)
                 held(1, w * 0.77f + dx, h * 0.08f + w * 0.35f + dyy, w * 0.35f) {
                     shape(c, Shp.CIRCLE, w * 0.42f + dx, h * 0.08f + dyy, w * 1.12f + dx, h * 0.08f + w * 0.7f + dyy, 0f, h * 0.08f + dyy, 0f, h * 0.08f + w * 0.7f + dyy, dark, transparent(dark))
-                    hair(c, w * 0.77f + dx, h * 0.08f + w * 0.35f + dyy, u * 0.32f, Color.argb(110, 255, 255, 255), w)
+                    hair(c, w * 0.77f + dx, h * 0.08f + w * 0.35f + dyy, u * 0.32f, tca(110, 255, 255, 255), w)
                 }
                 val py = h * 0.47f
                 val pxo = w * 0.07f * s(12f, 2f)
                 held(2, w * 0.45f + pxo, py + 0.25f * u, w * 0.3f) {
                     shape(c, Shp.PILL, w * 0.08f + pxo, py, w * 0.82f + pxo, py + 0.5f * u, w * 0.82f + pxo, 0f, w * 0.08f + pxo, 0f, mid, transparent(mid))
-                    hair(c, w * 0.45f + pxo, py + 0.25f * u, u * 0.28f, Color.argb(100, 0, 0, 0), w)
+                    hair(c, w * 0.45f + pxo, py + 0.25f * u, u * 0.28f, tca(100, 0, 0, 0), w)
                 }
                 val sy = u * 0.15f * s(10f, 3f)
                 held(3, w * 0.14f + 0.45f * u, h * 0.66f + 0.45f * u + sy, 0.5f * u) {
                     shape(c, Shp.RECT, w * 0.14f, h * 0.66f + sy, w * 0.14f + 0.9f * u, h * 0.66f + 0.9f * u + sy, 0f, 0f, 0f, 0f, dark, dark, blur = u * (0.12f + 0.04f * s(7f)))
-                    hair(c, w * 0.14f + 0.45f * u, h * 0.66f + 0.45f * u + sy, u * 0.3f, Color.argb(120, 255, 255, 255), w)
+                    hair(c, w * 0.14f + 0.45f * u, h * 0.66f + 0.45f * u + sy, u * 0.3f, tca(120, 255, 255, 255), w)
                 }
                 val qy = u * 0.1f * s(9f, 1.5f)
                 held(4, w * 0.56f + 0.3f * u, h * 0.7f + 0.6f * u + qy, 0.5f * u) {
@@ -318,16 +325,16 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 g(0.12f)
             }
             GLOW -> {
-                c.drawColor(Color.rgb(4, 4, 4))
+                c.drawColor(tc(4, 4, 4))
                 // The light wanders and breathes, and follows your finger when you drag it.
                 val lx = w * (0.15f + 0.06f * s(19f)); val ly = h * (0.88f + 0.03f * s(15f, 1f))
                 held(1, lx, ly, w * 0.5f) { softGlow(c, lx, ly, w * (1.1f + 0.08f * s(11f, 2f)), accent, 0.55f + 0.07f * s(7f)) }
                 val wx = w * (0.95f + 0.04f * s(23f, 3f)); val wy = h * 0.05f
-                held(2, wx, wy, w * 0.35f) { softGlow(c, wx, wy, w * 0.7f, Color.WHITE, 0.10f + 0.03f * s(13f)) }
+                held(2, wx, wy, w * 0.35f) { softGlow(c, wx, wy, w * 0.7f, tWhite, 0.10f + 0.03f * s(13f)) }
                 g(0.10f)
             }
             MONOLITH -> {
-                vertical(c, w, h, Color.rgb(22, 22, 22), Color.rgb(2, 2, 2))
+                vertical(c, w, h, tc(22, 22, 22), tc(2, 2, 2))
                 val pw = w * 0.42f; val ph = h * 0.52f
                 val l = w * 0.29f; val tp = h * 0.2f
                 held(1, l + pw / 2f, tp + ph / 2f, pw * 0.62f) {
@@ -335,12 +342,12 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                     val r = pw * 0.5f
                     // A sheen slides slowly down the surface.
                     val sh = ph * 0.45f * s(12f)
-                    paint.shader = android.graphics.LinearGradient(l, tp + sh, l + pw, tp + ph + sh, Color.argb(70, 255, 255, 255), Color.argb(8, 255, 255, 255), android.graphics.Shader.TileMode.MIRROR)
+                    paint.shader = android.graphics.LinearGradient(l, tp + sh, l + pw, tp + ph + sh, tca(70, 255, 255, 255), tca(8, 255, 255, 255), android.graphics.Shader.TileMode.MIRROR)
                     c.drawRoundRect(rect, r, r, paint)
                     paint.shader = null
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = w / 360f
-                    paint.color = Color.argb(90, 255, 255, 255)
+                    paint.color = tca(90, 255, 255, 255)
                     c.drawRoundRect(rect, r, r, paint)
                     paint.style = Paint.Style.FILL
                 }
@@ -349,7 +356,7 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 g(0.09f)
             }
             ARCS -> {
-                c.drawColor(Color.rgb(6, 6, 6))
+                c.drawColor(tc(6, 6, 6))
                 val p = push(1, w * 0.85f, h * 0.85f, w * 0.55f)
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = w / 260f
@@ -364,7 +371,7 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                     val fadeIn = (pos / 1.2f).coerceIn(0f, 1f)
                     val alpha = ((200 - pos * 11).coerceAtLeast(40f) * fadeIn * (1f - ((pos - n + 2) / 2f).coerceIn(0f, 1f))).toInt()
                     val isAccent = ((k - (t / 7f).toInt()) % n + n) % n == 9
-                    paint.color = if (isAccent) accent else Color.argb(alpha, 235, 235, 235)
+                    paint.color = if (isAccent) accent else tca(alpha, 235, 235, 235)
                     if (isAccent) paint.alpha = (255 * fadeIn).toInt()
                     c.drawCircle(cx, cy, rr, paint)
                 }
@@ -372,7 +379,7 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 g(0.06f)
             }
             DUNE -> {
-                vertical(c, w, h, Color.rgb(30, 30, 30), Color.rgb(4, 4, 4))
+                vertical(c, w, h, tc(30, 30, 30), tc(4, 4, 4))
                 val sx = w * 0.74f; val sy = h * (0.3f + 0.012f * s(16f))
                 held(1, sx, sy, w * 0.09f) { dot(sx, sy, w * 0.06f, accent) }
                 val layers = 6
@@ -391,29 +398,29 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                     }
                     path.lineTo(w.toFloat(), h.toFloat()); path.close()
                     val gr = 70 - i * 11
-                    paint.color = Color.rgb(gr.coerceAtLeast(6), gr.coerceAtLeast(6), gr.coerceAtLeast(6))
+                    paint.color = tc(gr.coerceAtLeast(6), gr.coerceAtLeast(6), gr.coerceAtLeast(6))
                     c.drawPath(path, paint)
                 }
                 g(0.10f)
             }
             SPLIT -> {
-                c.drawColor(Color.rgb(8, 8, 8))
-                paint.color = Color.rgb(232, 230, 225)
+                c.drawColor(tc(8, 8, 8))
+                paint.color = tc(232, 230, 225)
                 c.drawRect(0f, h * 0.5f, w.toFloat(), h.toFloat(), paint)
                 val r = w * 0.32f
                 val p = push(1, w * 0.5f, h * 0.5f, r)
                 // The disc turns slowly, one full turn a minute; dragging it sideways spins it.
                 val turn = (t * 6f + p.dx / r * 57f) % 360f
                 val cx = w * 0.5f + p.dx; val cy = h * 0.5f + p.dy; val rr = r * p.scale
-                paint.color = Color.rgb(232, 230, 225)
+                paint.color = tc(232, 230, 225)
                 c.drawArc(cx - rr, cy - rr, cx + rr, cy + rr, 180f + turn, 180f, true, paint)
-                paint.color = Color.rgb(8, 8, 8)
+                paint.color = tc(8, 8, 8)
                 c.drawArc(cx - rr, cy - rr, cx + rr, cy + rr, turn, 180f, true, paint)
                 dot(cx, cy, w * 0.025f, accent)
                 g(0.07f)
             }
             PRISM -> {
-                vertical(c, w, h, Color.rgb(60, 60, 62), Color.rgb(6, 6, 6))
+                vertical(c, w, h, tc(60, 60, 62), tc(6, 6, 6))
                 // The edge tilts back and forth; drag it up, down or sideways to bend it.
                 val p = push(1, w * 0.5f, h * 0.5f, w * 0.5f)
                 val ly = h * (0.62f + 0.03f * s(16f)) + p.dy + p.dx * 0.5f
@@ -421,7 +428,7 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 val path = android.graphics.Path().apply {
                     moveTo(0f, ly); lineTo(w.toFloat(), ry); lineTo(w.toFloat(), h.toFloat()); lineTo(0f, h.toFloat()); close()
                 }
-                paint.shader = android.graphics.LinearGradient(0f, h * 0.4f, w.toFloat(), h.toFloat(), Color.rgb(14, 14, 14), Color.rgb(0, 0, 0), android.graphics.Shader.TileMode.CLAMP)
+                paint.shader = android.graphics.LinearGradient(0f, h * 0.4f, w.toFloat(), h.toFloat(), tc(14, 14, 14), tc(0, 0, 0), android.graphics.Shader.TileMode.CLAMP)
                 c.drawPath(path, paint)
                 paint.shader = null
                 paint.style = Paint.Style.STROKE
@@ -432,27 +439,27 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
                 g(0.09f)
             }
             MIST -> {
-                vertical(c, w, h, Color.rgb(242, 241, 237), Color.rgb(205, 203, 198))
+                vertical(c, w, h, tc(242, 241, 237), tc(205, 203, 198))
                 // Two clouds of light drift around each other; drag either one.
                 val ax = w * (0.7f + 0.05f * s(18f)); val ay = h * (0.3f + 0.03f * s(14f, 1f))
                 held(1, ax, ay, w * 0.28f) {
-                    softGlow(c, ax, ay, w * 0.8f, Color.WHITE, 0.9f)
+                    softGlow(c, ax, ay, w * 0.8f, tWhite, 0.9f)
                     dot(ax, ay, w * 0.03f, accent)
                 }
                 val bx = w * (0.25f + 0.06f * s(21f, 2f)); val by = h * (0.75f + 0.03f * s(17f, 3f))
-                held(2, bx, by, w * 0.25f) { softGlow(c, bx, by, w * 0.6f, Color.rgb(150, 150, 148), 0.35f) }
+                held(2, bx, by, w * 0.25f) { softGlow(c, bx, by, w * 0.6f, tc(150, 150, 148), 0.35f) }
                 g(0.08f, dark = true)
             }
             ECLIPSE -> {
-                c.drawColor(Color.rgb(2, 2, 2))
+                c.drawColor(tc(2, 2, 2))
                 val cx = w * 0.5f; val cy = h * 0.42f; val r = w * 0.3f
                 held(1, cx, cy, r) {
-                    softGlow(c, cx, cy, r * 1.9f, Color.WHITE, 0.35f + 0.06f * s(8f))
-                    paint.color = Color.rgb(2, 2, 2)
+                    softGlow(c, cx, cy, r * 1.9f, tWhite, 0.35f + 0.06f * s(8f))
+                    paint.color = tc(2, 2, 2)
                     c.drawCircle(cx, cy, r, paint)
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = w / 300f
-                    paint.color = Color.argb(160, 255, 255, 255)
+                    paint.color = tca(160, 255, 255, 255)
                     c.drawCircle(cx, cy, r, paint)
                     paint.style = Paint.Style.FILL
                     // The red dot circles the ring.
@@ -685,5 +692,46 @@ enum class StockWallpaper(val label: String, val light: Boolean = false) {
             bmp.recycle()
             true
         }.getOrDefault(false)
+    }
+}
+
+/**
+ * A colour version of a wallpaper. Greys are reshaded between [dark] and [light], coloured parts turn toward
+ * [hue], and the small dot becomes [dot]. The choice rides inside the accent colour's alpha byte, so anything
+ * that already stores a wallpaper's accent keeps its colour version too. Full alpha means the original look.
+ */
+class WallTone(val name: String, private val dark: Int, private val light: Int, val dot: Int?, private val hue: Float) {
+    fun map(c: Int): Int {
+        if (dot == null) return c
+        val a = Color.alpha(c); val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+        val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
+        val sat = if (mx == 0) 0f else (mx - mn) / mx.toFloat()
+        if (sat < 0.16f) {
+            val l = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+            fun ch(d: Int, li: Int) = (d + (li - d) * l).toInt().coerceIn(0, 255)
+            return Color.argb(a, ch(Color.red(dark), Color.red(light)), ch(Color.green(dark), Color.green(light)), ch(Color.blue(dark), Color.blue(light)))
+        }
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(r, g, b, hsv)
+        hsv[0] = ((hue + (hsv[0] / 360f - 0.5f) * 80f) % 360f + 360f) % 360f
+        return Color.HSVToColor(a, hsv)
+    }
+
+    companion object {
+        val ALL = listOf(
+            WallTone("Original", 0, 0, null, 0f),
+            WallTone("Ocean", Color.rgb(4, 16, 38), Color.rgb(188, 214, 246), Color.rgb(60, 150, 255), 212f),
+            WallTone("Forest", Color.rgb(6, 26, 16), Color.rgb(194, 228, 200), Color.rgb(70, 196, 104), 135f),
+            WallTone("Ember", Color.rgb(36, 12, 6), Color.rgb(250, 212, 188), Color.rgb(255, 104, 36), 20f),
+            WallTone("Rose", Color.rgb(34, 8, 22), Color.rgb(246, 198, 218), Color.rgb(255, 70, 140), 335f),
+            WallTone("Violet", Color.rgb(18, 10, 42), Color.rgb(214, 202, 248), Color.rgb(146, 104, 255), 265f),
+            WallTone("Gold", Color.rgb(30, 22, 6), Color.rgb(242, 226, 184), Color.rgb(240, 172, 0), 44f),
+        )
+        /** [accent] with colour version [variant] tucked into it. */
+        fun pack(accent: Int, variant: Int): Int = (accent and 0xFFFFFF) or ((255 - variant.coerceIn(0, ALL.lastIndex)) shl 24)
+        fun variantOf(packed: Int): Int = (255 - Color.alpha(packed)).coerceIn(0, ALL.lastIndex)
+        fun of(packed: Int): WallTone = ALL[variantOf(packed)]
+        /** The small dot's colour: the version's own, or the plain accent for the original look. */
+        fun dotOf(packed: Int): Int = of(packed).dot ?: (packed or (0xFF shl 24))
     }
 }

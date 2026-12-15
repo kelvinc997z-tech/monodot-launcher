@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -61,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.monodot.launcher.LauncherViewModel
 import com.monodot.launcher.system.StockWallpaper
+import com.monodot.launcher.system.WallTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -84,9 +86,9 @@ fun WallpaperPreview(
     vm: LauncherViewModel,
     start: StockWallpaper,
     accent: Int,
-    onApply: (StockWallpaper, Int) -> Unit,
+    onApply: (StockWallpaper, Int, Int) -> Unit,
     onDismiss: () -> Unit,
-    onApplyLive: (StockWallpaper, Int) -> Unit = { _, _ -> },
+    onApplyLive: (StockWallpaper, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -98,15 +100,20 @@ fun WallpaperPreview(
     var animated by remember { mutableStateOf(false) }
     val liveRef = remember { arrayOfNulls<com.monodot.launcher.system.WallTouch>(1) }
     // Full-size renders, made at half the screen resolution: sharp enough to judge and quick to draw.
-    val big = remember { mutableStateMapOf<StockWallpaper, ImageBitmap>() }
+    val big = remember { mutableStateMapOf<Pair<StockWallpaper, Int>, ImageBitmap>() }
     val (sw, sh) = remember { StockWallpaper.screenSize(context) }
+    // The colour version picked for each wallpaper, kept so the grid and the next visit show it too.
+    val tones = remember { mutableStateMapOf<StockWallpaper, Int>().apply { all.forEach { put(it, prefs.toneFor(it.name)) } } }
+    fun packed(wp: StockWallpaper) = WallTone.pack(accent, tones[wp] ?: 0)
+    val curTone = tones[all[pager.currentPage]] ?: 0
 
-    LaunchedEffect(pager.currentPage) {
+    LaunchedEffect(pager.currentPage, curTone) {
         val page = pager.currentPage
         for (i in listOf(page, page + 1, page - 1)) {
             val wp = all.getOrNull(i) ?: continue
-            if (big[wp] == null) {
-                big[wp] = withContext(Dispatchers.Default) { wp.render(sw / 2, sh / 2, accent).asImageBitmap() }
+            val key = wp to packed(wp)
+            if (big[key] == null) {
+                big[key] = withContext(Dispatchers.Default) { wp.render(sw / 2, sh / 2, key.second).asImageBitmap() }
             }
         }
     }
@@ -173,7 +180,9 @@ fun WallpaperPreview(
         ) {
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val wp = all[page]
-                val img = big[wp] ?: WallpaperThumbs.get(wp, accent)
+                val pk = packed(wp)
+                // While a new colour is drawn, the last one stays up instead of a blank screen.
+                val img = big[wp to pk] ?: WallpaperThumbs.get(wp, pk) ?: big.entries.firstOrNull { it.key.first == wp }?.value
                 if (animated && page == pager.currentPage) {
                     // The design itself moves, drawn fresh each frame, and its shapes answer your finger.
                     var tick by remember { mutableLongStateOf(0L) }
@@ -185,7 +194,7 @@ fun WallpaperPreview(
                         val touch = remember(wPx, hPx) { com.monodot.launcher.system.WallTouch().also { it.reset(wPx, hPx) } }
                         val grain = remember(wp, wPx, hPx) {
                             val probe = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
-                            val spec = runCatching { wp.paint(android.graphics.Canvas(probe), 8, 8, accent, 0f, withGrain = false) }.getOrNull()
+                            val spec = runCatching { wp.paint(android.graphics.Canvas(probe), 8, 8, pk, 0f, withGrain = false) }.getOrNull()
                             probe.recycle()
                             spec?.let { runCatching { StockWallpaper.grainLayer(wPx, hPx, it) }.getOrNull() }
                         }
@@ -196,7 +205,7 @@ fun WallpaperPreview(
                                 val nc = it.nativeCanvas
                                 val now = SystemClock.uptimeMillis()
                                 touch.step(wPx, hPx)
-                                wp.paint(nc, wPx, hPx, accent, (now - start) / 1000f, withGrain = false, touch = touch)
+                                wp.paint(nc, wPx, hPx, pk, (now - start) / 1000f, withGrain = false, touch = touch)
                                 grain?.let { gl -> nc.drawBitmap(gl, 0f, 0f, null) }
                             }
                         }
@@ -224,7 +233,7 @@ fun WallpaperPreview(
                     contentAlignment = Alignment.Center,
                 ) { Text("‹", color = p.fg, fontSize = 24.sp) }
                 Spacer(Modifier.size(12.dp))
-                Text(all[pager.currentPage].label, color = p.fg, fontSize = 16.sp, modifier = Modifier
+                Text(all[pager.currentPage].label + if (curTone > 0) " · " + tr(WallTone.ALL[curTone].name) else "", color = p.fg, fontSize = 16.sp, modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(p.cardHigh.copy(alpha = 0.85f))
                     .padding(horizontal = 14.dp, vertical = 8.dp))
@@ -263,6 +272,32 @@ fun WallpaperPreview(
                         }
                     }
                 }
+                // Colour versions of this wallpaper: each one reshades the background and the small dot.
+                val cur = all[pager.currentPage]
+                Row(
+                    Modifier
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(p.cardHigh.copy(alpha = 0.85f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WallTone.ALL.forEachIndexed { i, tone ->
+                        val on = curTone == i
+                        val base = tone.map(if (cur.light) android.graphics.Color.rgb(236, 234, 229) else android.graphics.Color.rgb(6, 6, 6))
+                        val dotC = WallTone.dotOf(WallTone.pack(accent, i))
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(base))
+                                .border(if (on) 2.dp else 1.dp, if (on) p.fg else p.fg3.copy(alpha = 0.6f), CircleShape)
+                                .clickable { tones[cur] = i; prefs.setTone(cur.name, i) },
+                            contentAlignment = Alignment.Center,
+                        ) { Box(Modifier.size(10.dp).clip(CircleShape).background(Color(dotC))) }
+                    }
+                }
                 Row(
                     Modifier
                         .padding(bottom = 12.dp)
@@ -279,18 +314,18 @@ fun WallpaperPreview(
                 if (animated && choosing) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val wp = all[pager.currentPage]
-                        PillButton("Home", Modifier.weight(1f), primary = false) { onApplyLive(wp, WallpaperManager.FLAG_SYSTEM) }
-                        PillButton("Lock", Modifier.weight(1f), primary = false) { onApplyLive(wp, WallpaperManager.FLAG_LOCK) }
-                        PillButton("Both", Modifier.weight(1f)) { onApplyLive(wp, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK) }
+                        PillButton("Home", Modifier.weight(1f), primary = false) { onApplyLive(wp, WallpaperManager.FLAG_SYSTEM, packed(wp)) }
+                        PillButton("Lock", Modifier.weight(1f), primary = false) { onApplyLive(wp, WallpaperManager.FLAG_LOCK, packed(wp)) }
+                        PillButton("Both", Modifier.weight(1f)) { onApplyLive(wp, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK, packed(wp)) }
                     }
                 } else if (animated) {
                     PillButton("Set animated wallpaper", Modifier.fillMaxWidth()) { choosing = true }
                 } else if (choosing) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val wp = all[pager.currentPage]
-                        PillButton("Home", Modifier.weight(1f), primary = false) { onApply(wp, WallpaperManager.FLAG_SYSTEM) }
-                        PillButton("Lock", Modifier.weight(1f), primary = false) { onApply(wp, WallpaperManager.FLAG_LOCK) }
-                        PillButton("Both", Modifier.weight(1f)) { onApply(wp, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK) }
+                        PillButton("Home", Modifier.weight(1f), primary = false) { onApply(wp, WallpaperManager.FLAG_SYSTEM, packed(wp)) }
+                        PillButton("Lock", Modifier.weight(1f), primary = false) { onApply(wp, WallpaperManager.FLAG_LOCK, packed(wp)) }
+                        PillButton("Both", Modifier.weight(1f)) { onApply(wp, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK, packed(wp)) }
                     }
                 } else {
                     PillButton("Set wallpaper", Modifier.fillMaxWidth()) { choosing = true }

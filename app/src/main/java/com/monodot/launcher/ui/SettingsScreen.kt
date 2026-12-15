@@ -431,7 +431,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 3.0.5", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 3.0.6", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -506,7 +506,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
         SettingsTab.REFRESH -> (if (prefs.refreshMode == "adaptive") "Adaptive" else "Standard") to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "3.0.5" to false
+        SettingsTab.ABOUT -> "3.0.6" to false
     }
 }
 
@@ -546,23 +546,26 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
     val scope = rememberCoroutineScope()
     val prefs = vm.prefs
     val accent = LocalPalette.current.accent.toArgb()
-    val previews by produceState<Map<StockWallpaper, ImageBitmap>>(emptyMap(), accent) {
+    var choosing by remember { mutableStateOf<StockWallpaper?>(null) }
+    val previews by produceState<Map<StockWallpaper, ImageBitmap>>(emptyMap(), accent, choosing == null) {
         val (sw, sh) = StockWallpaper.screenSize(context)
         val w = 240
         val h = (w * sh.toFloat() / sw).toInt()
         val out = LinkedHashMap<StockWallpaper, ImageBitmap>()
         // Cached ones show at once; the rest are drawn in the background, a few at a time.
-        for (wp in StockWallpaper.entries) WallpaperThumbs.get(wp, accent)?.let { out[wp] = it }
+        // Each one shows in the colour version last picked for it.
+        fun pk(wp: StockWallpaper) = com.monodot.launcher.system.WallTone.pack(accent, prefs.toneFor(wp.name))
+        for (wp in StockWallpaper.entries) WallpaperThumbs.get(wp, pk(wp))?.let { out[wp] = it }
         value = LinkedHashMap(out)
         for (wp in StockWallpaper.entries) {
             if (out.containsKey(wp)) continue
-            val img = withContext(Dispatchers.Default) { wp.render(w, h, accent).asImageBitmap() }
-            WallpaperThumbs.put(wp, accent, img)
+            val pkd = pk(wp)
+            val img = withContext(Dispatchers.Default) { wp.render(w, h, pkd).asImageBitmap() }
+            WallpaperThumbs.put(wp, pkd, img)
             out[wp] = img
             value = LinkedHashMap(out)
         }
     }
-    var choosing by remember { mutableStateOf<StockWallpaper?>(null) }
     var busy by remember { mutableStateOf(false) }
     // A photo picked to animate, waiting for the choice of home screen, lock screen or both.
     var photoFor by remember { mutableStateOf<String?>(null) }
@@ -636,29 +639,29 @@ private fun WallpaperGrid(vm: LauncherViewModel) {
 
     val start = choosing
     if (start != null) {
-        WallpaperPreview(vm, start, accent, onApply = { wp, which ->
+        WallpaperPreview(vm, start, accent, onApply = { wp, which, tinted ->
             choosing = null
             busy = true
             scope.launch {
-                val ok = withContext(Dispatchers.Default) { StockWallpaper.apply(context, wp, accent, which) }
+                val ok = withContext(Dispatchers.Default) { StockWallpaper.apply(context, wp, tinted, which) }
                 busy = false
                 if (ok && which and WallpaperManager.FLAG_SYSTEM != 0) {
                     val id = runCatching { WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
-                    prefs.stockWallpaper = "${wp.name}|$accent|$id"
+                    prefs.stockWallpaper = "${wp.name}|$tinted|$id"
                 }
                 if (ok && !prefs.showWallpaper) prefs.showWallpaper = true
                 Toast.makeText(context, tr(if (ok) "Wallpaper set" else "Couldn't set the wallpaper"), Toast.LENGTH_SHORT).show()
             }
-        }, onDismiss = { choosing = null }, onApplyLive = { wp, which ->
+        }, onDismiss = { choosing = null }, onApplyLive = { wp, which, tinted ->
             choosing = null
             applyLive(which, save = {
                 prefs.sp.edit()
                     .putString(LiveDots.PREF_BASE, "stock")
                     .putString(LiveDots.PREF_STOCK, wp.name)
-                    .putInt(LiveDots.PREF_ACCENT, accent)
+                    .putInt(LiveDots.PREF_ACCENT, tinted)
                     .putBoolean(LiveDots.PREF_MOTION, true)
                     .apply()
-            }, lockStill = { wp.render(sw, sh, accent) })
+            }, lockStill = { wp.render(sw, sh, tinted) })
         })
     }
     photoFor?.let { path ->
