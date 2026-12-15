@@ -173,7 +173,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
 
     fun runSwipe(action: SwipeAction) {
         when (action) {
-            SwipeAction.DRAWER -> openDrawer(focus = prefs.homeOnly)
+            SwipeAction.DRAWER -> if (!prefs.homeOnly) openDrawer()
             SwipeAction.SEARCH -> openDrawer(focus = true)
             SwipeAction.NOTIFICATIONS -> StatusBar.expandNotifications(context)
             SwipeAction.QUICK_SETTINGS -> StatusBar.expandQuickSettings(context)
@@ -197,7 +197,8 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
                 val dy = available.y
                 if (fired) return available
-                val upOpensDrawer = prefs.swipeUp == SwipeAction.DRAWER || prefs.swipeUp == SwipeAction.SEARCH
+                // With Home screen only there is no drawer, so swiping up for it does nothing.
+                val upOpensDrawer = (prefs.swipeUp == SwipeAction.DRAWER && !prefs.homeOnly) || prefs.swipeUp == SwipeAction.SEARCH
                 if (dy < 0f && upOpensDrawer) {
                     draggingDrawer = true
                     dragDrawer(-dy / heightPx)
