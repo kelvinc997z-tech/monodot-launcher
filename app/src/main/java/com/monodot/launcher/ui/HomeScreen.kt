@@ -256,7 +256,12 @@ fun HomeScreen(
             },
     ) {
         val maxWidth = this.maxWidth
-        val maxHeight = this.maxHeight
+        // The screen's full height. The keyboard in the app drawer makes the window shorter for a moment, and
+        // home must not follow it, or everything jumps up under the status bar. So home keeps the tallest height
+        // it has seen at this width.
+        val tallest = remember(maxWidth) { arrayOf(0.dp) }
+        if (this.maxHeight > tallest[0]) tallest[0] = this.maxHeight
+        val maxHeight = tallest[0]
         val cols = prefs.homeColumns.coerceIn(3, 6)
         val fullCell = (maxWidth - 12.dp * 2) / cols
         // Home screen only splits home into pages you swipe sideways. Otherwise home is one page, exactly as before.
@@ -267,36 +272,44 @@ fun HomeScreen(
         val pageWpx = with(density) { maxWidth.toPx() }
 
         val items = vm.layout.items
-        val usedRows = items.filter { it.isPlaced }.maxOfOrNull { it.row + it.h } ?: 0
-        // When the home holds more rows than fit (say a search bar under the dock), everything shrinks a little
-        // so it all stays between the status bar and the navigation bar. Positions never change, so taking the
-        // extra row away brings the layout back exactly as it was.
-        // Without pages, a spare strip at the bottom that is most of a row becomes one more row, so it can hold
-        // apps or a search bar instead of staying empty. Every cell shrinks a little to make the room.
+        val placed = remember(items, cols, appsByKey) {
+            items.filter { it.isPlaced && (!it.isApp || appsByKey.containsKey(it.appKey)) }
+                .map { Placed(it, it.col.coerceIn(0, cols - 1), it.row, it.w.coerceIn(1, cols - it.col.coerceIn(0, cols - 1)), it.h) }
+        }
+        // Only what actually shows on home counts towards its height.
+        val usedRows = placed.maxOfOrNull { it.row + it.h } ?: 0
+        val firstUsed = placed.minOfOrNull { it.row } ?: 0
         // Without pages, home sits on the navigation bar: the last row you use ends right above it, and the empty
         // space goes to the top. Icons and widgets always keep their full size.
-        // A row that holds only a search bar is shorter, so putting a search bar at the bottom just lifts
-        // everything above it a little, up towards the status bar, and taking it away brings it all back down.
-        val firstUsed = items.filter { it.isPlaced }.minOfOrNull { it.row } ?: 0
-        val compactRows = remember(items, paged) {
-            if (paged) emptySet() else {
-                val ok = HashMap<Int, Boolean>()
-                for (hi in items) if (hi.isPlaced) for (r in hi.row until hi.row + hi.h) {
-                    ok[r] = (ok[r] ?: true) && hi.widget == WidgetType.SEARCH && hi.h == 1
-                }
-                ok.filterValues { it }.keys
-            }
-        }
+        // A row that holds only a search bar is shorter, so a search bar at the bottom lifts everything above it,
+        // up to just under the status bar. If that is still not enough room, the bottom goes a little lower and
+        // then the search bar row gets a little shorter. Icons and widgets never shrink: a move that would need
+        // more room than the screen has is not allowed.
+        val compactRows = remember(placed, paged) { if (paged) emptySet() else searchOnlyRows(placed.map { Triple(it.row, it.h, it.item.widget == WidgetType.SEARCH) }) }
+        val roomMax = roomH + if (paged) 0.dp else 10.dp
+        val searchCount = (firstUsed until usedRows).count { it in compactRows }
+        val fullCount = (usedRows - firstUsed) - searchCount
+        val searchRow = if (searchCount == 0) SEARCH_ROW
+            else ((roomMax - fullCell * fullCount) / (fullCell * searchCount)).coerceIn(SEARCH_MIN, SEARCH_ROW)
         fun rowsCells(from: Int, to: Int): Float {
             var sum = 0f
-            for (r in from until to) sum += if (r in compactRows) SEARCH_ROW else 1f
+            for (r in from until to) sum += if (r in compactRows) searchRow else 1f
             return sum
         }
         val spanCells = rowsCells(firstUsed, usedRows)
-        // Only when the rows you use truly can't fit does everything shrink, just enough to fit.
-        val cell = if (!paged && spanCells > 0f) minOf(fullCell, roomH / spanCells) else fullCell
+        // Only a layout saved by an older version that truly can't fit is drawn a little smaller, so nothing is cut off.
+        val cell = if (!paged && spanCells > 0f) minOf(fullCell, roomMax / spanCells) else fullCell
         val homeRows = fitRows
-        val gridY = if (paged || usedRows == 0) 0.dp else roomH - cell * rowsCells(0, usedRows)
+        val contentH = cell * spanCells
+        val gridY = when {
+            paged || usedRows == 0 -> 0.dp
+            // Fits: the last row ends right above the navigation bar.
+            contentH <= roomH -> roomH - cell * rowsCells(0, usedRows)
+            // Taller: the first row stays just under the status bar and the bottom uses the margin.
+            else -> -(cell * rowsCells(0, firstUsed))
+        }
+        // How many full rows fit, counting the margin at the bottom, for checking a move before it happens.
+        val capNow by rememberUpdatedState(roomMax / fullCell)
         val gridYAnim by animateDpAsState(gridY, spring(0.85f, Spring.StiffnessMediumLow), label = "homeY")
         val hPad = (maxWidth - cell * cols) / 2
         val cellPx = with(density) { cell.toPx() }
@@ -305,14 +318,10 @@ fun HomeScreen(
             vm.layout.pageRows = if (paged) fitRows else 0
             vm.layout.ensurePlaced(cols, if (paged) fitRows else homeRows)
         }
-        val placed = remember(items, cols, appsByKey) {
-            items.filter { it.isPlaced && (!it.isApp || appsByKey.containsKey(it.appKey)) }
-                .map { Placed(it, it.col.coerceIn(0, cols - 1), it.row, it.w.coerceIn(1, cols - it.col.coerceIn(0, cols - 1)), it.h) }
-        }
         // One spare row under the last one, so something can be dropped below it.
         val gridRows = if (paged) fitRows else max(homeRows, usedRows + 1)
         fun rowTopPx(r: Int): Float = rowsCells(0, r) * cellPx
-        fun rowHPx(r: Int): Float = (if (r in compactRows) SEARCH_ROW else 1f) * cellPx
+        fun rowHPx(r: Int): Float = (if (r in compactRows) searchRow else 1f) * cellPx
         fun rowAt(y: Float): Int {
             if (y < 0f) return 0
             var t = 0f
@@ -321,6 +330,14 @@ fun HomeScreen(
             return r
         }
         val placedNow by rememberUpdatedState(placed)
+        /** Whether home still fits on the screen at full size with item [id] at [row] and [h] rows tall (null: a new 1x1 app). */
+        fun fitsWith(id: Long?, row: Int, h: Int, search: Boolean): Boolean {
+            if (paged) return true
+            val rest = placedNow.filter { it.item.id != id }.map { Triple(it.row, it.h, it.item.widget == WidgetType.SEARCH) }
+            val now = rowsNeeded(placedNow.map { Triple(it.row, it.h, it.item.widget == WidgetType.SEARCH) })
+            val after = rowsNeeded(rest + Triple(row, h, search))
+            return after <= capNow + 0.001f || after <= now + 0.001f
+        }
         val gridRowsNow by rememberUpdatedState(gridRows)
 
         // ---- pages (Home screen only) ----
@@ -398,11 +415,26 @@ fun HomeScreen(
                     // Let go back on its own folder: nothing changes.
                     folder != null && occ?.id == folder -> {}
                     else -> {
-                        if (folder != null) vm.layout.removeFromFolder(folder, app.key)
                         val target = vm.layout.occupantAt(c, r, cols)
-                        if (target != null && (target.isFolder || (target.isApp && target.appKey != app.key))) vm.layout.mergeInto(app.key, target)
-                        else if (paged) vm.layout.placeApp(app.key, c, r, cols, (r / fitRows + 1) * fitRows, (r / fitRows) * fitRows)
-                        else vm.layout.placeApp(app.key, c, r, cols, gridRowsNow)
+                        val merge = target != null && (target.isFolder || (target.isApp && target.appKey != app.key))
+                        // Without pages, the app goes on the nearest free cell that still lets home fit at full size.
+                        val spot = if (merge || paged) null else run {
+                            val except = vm.layout.items.firstOrNull { it.appKey == app.key }?.id
+                            var best: Pair<Int, Int>? = null
+                            var bestD = Int.MAX_VALUE
+                            for (rr in 0 until gridRowsNow) for (cc in 0 until cols) {
+                                if (vm.layout.occupantAt(cc, rr, cols, except ?: -1L) != null) continue
+                                val d = (cc - c) * (cc - c) + (rr - r) * (rr - r)
+                                if (d < bestD && fitsWith(except, rr, 1, false)) { bestD = d; best = cc to rr }
+                            }
+                            best
+                        }
+                        if (merge || paged || spot != null) {
+                            if (folder != null) vm.layout.removeFromFolder(folder, app.key)
+                            if (merge) vm.layout.mergeInto(app.key, target!!)
+                            else if (paged) vm.layout.placeApp(app.key, c, r, cols, (r / fitRows + 1) * fitRows, (r / fitRows) * fitRows)
+                            else vm.layout.placeApp(app.key, spot!!.first, spot.second, cols, gridRowsNow)
+                        }
                     }
                 }
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -513,7 +545,7 @@ fun HomeScreen(
                         val shift = if (moved) basePx(cur.col, cur.row) - basePx(tc, tr) else Offset.Zero
                         drag.snapTo(drag.value + shift + Offset(scroll.value - scroll0, 0f))
                         scroll0 = scroll.value
-                    } else if (vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
+                    } else if (fitsWith(cur.item.id, tr, cur.h, cur.item.widget == WidgetType.SEARCH) && vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
                         drag.snapTo(drag.value - Offset((tc - cur.col) * cellPx, rowTopPx(tr) - rowTopPx(cur.row)))
                     }
                 }
@@ -618,7 +650,7 @@ fun HomeScreen(
                                 rows = gridRows,
                                 enter = { enter.value },
                                 translate = if (isMoving || pl.item.id == settlingId) ({ drag.value }) else ({ Offset.Zero }),
-                                height = if (!paged && pl.row in compactRows && pl.h == 1) cell * SEARCH_ROW else null,
+                                height = if (!paged && pl.row in compactRows && pl.h == 1) cell * searchRow else null,
                                 origin = when {
                                     !paged -> ({ IntOffset((pl.col * cellPx).roundToInt(), rowTopPx(pl.row).roundToInt()) })
                                     isMoving || pl.item.id == settlingId -> ({
@@ -676,7 +708,8 @@ fun HomeScreen(
                         if (dragging || resizing) {
                             val (tc, tr) = if (dragging) (dropCell ?: (m.col to m.row)) else m.col to m.row
                             val (tw, th) = if (resizing) (dropSize ?: (m.w to m.h)) else m.w to m.h
-                            val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols)
+                            val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) &&
+                                fitsWith(m.item.id, tr, th, m.item.widget == WidgetType.SEARCH)
                             val merge = dragging && m.item.isApp &&
                                 vm.layout.occupantAt(tc, tr, cols, m.item.id)?.let { it.isApp || it.isFolder } == true
                             if (merge) Box(
@@ -744,7 +777,7 @@ fun HomeScreen(
                                                     val (tw, th) = targetSize(cur)
                                                     resizing = false
                                                     scope.launch {
-                                                        if (vm.layout.tryResize(cur.item.id, tw, th, cols)) {
+                                                        if (fitsWith(cur.item.id, cur.row, th, cur.item.widget == WidgetType.SEARCH) && vm.layout.tryResize(cur.item.id, tw, th, cols)) {
                                                             grow.snapTo(grow.value - Offset((tw - cur.w) * cellPx, (th - cur.h) * cellPx))
                                                         }
                                                         grow.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow))
@@ -965,6 +998,26 @@ private fun OptionRow(title: String, subtitle: String, onClick: () -> Unit) {
 
 /** How tall a row that holds only a search bar is, against a normal row. */
 private const val SEARCH_ROW = 0.6f
+/** The shortest a search-bar-only row may get, as a part of a full row. */
+private const val SEARCH_MIN = 0.48f
+
+/** Rows that hold nothing but 1-row-tall search bars. Each entry is (row, rows tall, is a search bar). */
+private fun searchOnlyRows(list: List<Triple<Int, Int, Boolean>>): Set<Int> {
+    val ok = HashMap<Int, Boolean>()
+    for ((row, h, search) in list) for (r in row until row + h) ok[r] = (ok[r] ?: true) && search && h == 1
+    return ok.filterValues { it }.keys
+}
+
+/** The height home needs, in full rows, with search-bar-only rows as short as they may get. */
+private fun rowsNeeded(list: List<Triple<Int, Int, Boolean>>): Float {
+    if (list.isEmpty()) return 0f
+    val compact = searchOnlyRows(list)
+    val first = list.minOf { it.first }
+    val last = list.maxOf { it.first + it.second }
+    var sum = 0f
+    for (r in first until last) sum += if (r in compact) SEARCH_MIN else 1f
+    return sum
+}
 
 @Composable
 private fun PlacedItem(
