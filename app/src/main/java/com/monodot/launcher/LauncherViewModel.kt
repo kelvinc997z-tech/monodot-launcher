@@ -41,6 +41,8 @@ import java.text.Collator
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 
+private const val HOME_BEFORE_ONLY = "home_before_only"
+
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val context get() = getApplication<Application>()
     val prefs = Prefs(app)
@@ -304,6 +306,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setHidden(app: AppEntry, hidden: Boolean) {
         prefs.hiddenApps = if (hidden) prefs.hiddenApps + app.key else prefs.hiddenApps - app.key
+        if (!hidden) fillHome()
     }
 
     fun rename(app: AppEntry, newLabel: String?) {
@@ -337,9 +340,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setHomeOnly(on: Boolean) {
         if (on == prefs.homeOnly) return
-        prefs.homeOnly = on
-        if (on) fillHome() else {
-            layout.removeApps(prefs.homeOnlyAdded.mapNotNull { it.toLongOrNull() }.toSet())
+        if (on) {
+            // Keep the home screen exactly as it is now, to put back when this is turned off.
+            if (layout.isInitialised) prefs.sp.edit().putString(HOME_BEFORE_ONLY, layout.rawJson()).commit()
+            prefs.homeOnly = true
+            fillHome()
+        } else {
+            prefs.homeOnly = false
+            val before = prefs.sp.getString(HOME_BEFORE_ONLY, null)
+            if (before != null) {
+                val now = layout.items
+                layout.restoreJson(before)
+                val keep = layout.items.map { it.appWidgetId }.toSet()
+                now.filter { it.appWidgetId != -1 && it.appWidgetId !in keep }
+                    .forEach { w -> runCatching { widgetHost.deleteAppWidgetId(w.appWidgetId) } }
+                prefs.sp.edit().remove(HOME_BEFORE_ONLY).apply()
+            } else {
+                layout.removeApps(prefs.homeOnlyAdded.mapNotNull { it.toLongOrNull() }.toSet())
+            }
             prefs.homeOnlyAdded = emptySet()
         }
     }

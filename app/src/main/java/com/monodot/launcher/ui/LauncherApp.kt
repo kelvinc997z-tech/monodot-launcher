@@ -486,7 +486,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             editing != null -> editing = null
             moving != null -> moving = null
             pickerOpen -> pickerOpen = false
-            settingsOpen && settingsTab != null -> settingsTab = null
+            settingsOpen && settingsTab != null -> settingsTab = if (settingsTab == SettingsTab.HIDDEN) SettingsTab.DRAWER else null
             settingsOpen -> settingsOpen = false
             drawer.value > 0f -> closeDrawer()
         }

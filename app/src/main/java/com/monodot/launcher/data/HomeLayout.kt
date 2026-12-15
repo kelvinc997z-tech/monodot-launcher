@@ -159,6 +159,15 @@ class HomeLayout(private val prefs: Prefs) {
 
     fun rawJson(): String = prefs.sp.getString(KEY, "[]") ?: "[]"
 
+    /** Puts back a layout saved with [rawJson]. */
+    fun restoreJson(json: String) {
+        val list = runCatching {
+            val arr = JSONArray(json)
+            (0 until arr.length()).mapNotNull { HomeItem.fromJson(arr.getJSONObject(it)) }
+        }.getOrNull() ?: return
+        save(list)
+    }
+
     fun addWidget(type: WidgetType, w: Int, h: Int, appWidgetId: Int = -1, options: Map<String, String> = emptyMap()) {
         save(items + HomeItem(nextId(), widget = type, w = w, h = h, appWidgetId = appWidgetId, options = options))
     }
@@ -173,6 +182,12 @@ class HomeLayout(private val prefs: Prefs) {
 
     /** Rows the screen shows; set by the home screen so new items land in view. */
     var visibleRows: Int = 6
+
+    /**
+     * Rows on one page when home is split into pages (Home screen only), or 0 when it isn't.
+     * Then the first page is left alone: new items go on the pages after it, and nothing sits across two pages.
+     */
+    var pageRows: Int = 0
 
     private fun cellsOf(list: List<HomeItem>, cols: Int, except: Long): HashSet<Long> {
         val set = HashSet<Long>()
@@ -193,7 +208,21 @@ class HomeLayout(private val prefs: Prefs) {
     }
 
     /** A free spot for a [w]x[h] item, searched from the bottom of the visible grid upwards. */
-    private fun findSpot(cells: Set<Long>, w: Int, h: Int, cols: Int, rows: Int): Pair<Int, Int> {
+    private fun findSpot(cells: Set<Long>, w: Int, h: Int, cols: Int, rows: Int, fromPage: Int = 1): Pair<Int, Int> {
+        val pr = pageRows
+        if (pr > 0) {
+            // Pages: top-left first, starting after the first page, never across two pages.
+            val hh = h.coerceAtMost(pr)
+            var page = fromPage.coerceAtLeast(0)
+            while (page < 1000) {
+                for (rl in 0..pr - hh) for (c in 0..cols - w) {
+                    val r = page * pr + rl
+                    if (fits(cells, c, r, w, h, cols)) return c to r
+                }
+                page++
+            }
+            return 0 to page * pr
+        }
         for (r in (rows - h) downTo 0) for (c in 0..cols - w) if (fits(cells, c, r, w, h, cols)) return c to r
         var r = rows
         while (true) {
@@ -235,11 +264,11 @@ class HomeLayout(private val prefs: Prefs) {
         fits(cellsOf(items, cols, id), col, row, w, h, cols)
 
     /** The free 1x1 cell closest to [col],[row], within [rows] rows, or null when the screen is full. */
-    fun nearestFree(col: Int, row: Int, cols: Int, rows: Int, except: Long = -1L): Pair<Int, Int>? {
+    fun nearestFree(col: Int, row: Int, cols: Int, rows: Int, except: Long = -1L, from: Int = 0): Pair<Int, Int>? {
         val cells = cellsOf(items, cols, except)
         var best: Pair<Int, Int>? = null
         var bestD = Int.MAX_VALUE
-        for (r in 0 until rows) for (c in 0 until cols) {
+        for (r in from until rows) for (c in 0 until cols) {
             if (key(c, r) in cells) continue
             val d = (c - col) * (c - col) + (r - row) * (r - row)
             if (d < bestD) { bestD = d; best = c to r }
@@ -248,9 +277,9 @@ class HomeLayout(private val prefs: Prefs) {
     }
 
     /** Puts an app on the home screen at [col],[row] (moving it there if it's already on home). */
-    fun placeApp(appKey: String, col: Int, row: Int, cols: Int, rows: Int) {
+    fun placeApp(appKey: String, col: Int, row: Int, cols: Int, rows: Int, from: Int = 0) {
         val existing = items.firstOrNull { it.appKey == appKey }
-        val spot = nearestFree(col, row, cols, rows, existing?.id ?: -1L)
+        val spot = nearestFree(col, row, cols, rows, existing?.id ?: -1L, from)
         if (existing != null) {
             if (spot != null) update(existing.id) { it.copy(col = spot.first, row = spot.second) }
         } else {
@@ -341,7 +370,7 @@ class HomeLayout(private val prefs: Prefs) {
             update(id) { x -> x.copy(w = ww, h = h) }
             return true
         }
-        val (c, r) = findSpot(cellsOf(items, cols, id), ww, h, cols, visibleRows)
+        val (c, r) = findSpot(cellsOf(items, cols, id), ww, h, cols, visibleRows, if (pageRows > 0) it.row.coerceAtLeast(0) / pageRows else 1)
         update(id) { x -> x.copy(w = ww, h = h, col = c, row = r) }
         return true
     }

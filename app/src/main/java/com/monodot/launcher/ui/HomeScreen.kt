@@ -99,6 +99,10 @@ import com.monodot.launcher.ui.widgets.WidgetFrame
 import com.monodot.launcher.widgets.MonoWidgetView
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -243,42 +247,90 @@ fun HomeScreen(
         val cell = (maxWidth - hPad * 2) / cols
         val cellPx = with(density) { cell.toPx() }
         val fitRows = floor(((maxHeight - topInset - bottomInset - 18.dp) / cell)).toInt().coerceAtLeast(1)
+        // Home screen only splits home into pages you swipe sideways. Otherwise home is one page, exactly as before.
+        val paged = prefs.homeOnly
+        val pageWpx = with(density) { maxWidth.toPx() }
+        val hPadPx = with(density) { hPad.toPx() }
 
         val items = vm.layout.items
-        LaunchedEffect(items, cols, fitRows) { vm.layout.ensurePlaced(cols, fitRows) }
+        LaunchedEffect(items, cols, fitRows, paged) {
+            vm.layout.pageRows = if (paged) fitRows else 0
+            vm.layout.ensurePlaced(cols, fitRows)
+        }
         val placed = remember(items, cols, appsByKey) {
             items.filter { it.isPlaced && (!it.isApp || appsByKey.containsKey(it.appKey)) }
                 .map { Placed(it, it.col.coerceIn(0, cols - 1), it.row, it.w.coerceIn(1, cols - it.col.coerceIn(0, cols - 1)), it.h) }
         }
         val usedRows = items.filter { it.isPlaced }.maxOfOrNull { it.row + it.h } ?: 0
-        val gridRows = max(fitRows, usedRows)
+        val gridRows = if (paged) fitRows else max(fitRows, usedRows)
         val placedNow by rememberUpdatedState(placed)
         val gridRowsNow by rememberUpdatedState(gridRows)
+
+        // ---- pages (Home screen only) ----
+        // Page n holds rows n*fitRows until (n+1)*fitRows. One grid holds every page side by side, so a drag can cross pages.
+        val scroll = remember { Animatable(0f) }
+        // The page position when the item in your hand was picked up; it stays under your finger while pages slide.
+        var scroll0 by remember { mutableFloatStateOf(0f) }
+        val usedPages = if (paged) max(1, (usedRows + fitRows - 1) / fitRows) else 1
+        val pageCount = usedPages + if (paged && (movingId != null || appDrag?.active == true)) 1 else 0
+        val pageCountNow by rememberUpdatedState(pageCount)
+        LaunchedEffect(paged, usedPages, movingId == null) {
+            if (!paged) { scroll.snapTo(0f); scroll0 = 0f }
+            else if (movingId == null && scroll.value > (usedPages - 1) * pageWpx + 1f) scroll.animateTo((usedPages - 1) * pageWpx)
+        }
+        fun basePx(col: Int, row: Int): Offset = if (paged) {
+            val pg = row / fitRows
+            Offset(pg * pageWpx + col * cellPx, (row - pg * fitRows) * cellPx)
+        } else Offset(col * cellPx, row * cellPx)
+        fun cellOffset(c: Int, r: Int): IntOffset {
+            val b = basePx(c, r)
+            return IntOffset((b.x - (if (paged) scroll.value else 0f)).roundToInt(), b.y.roundToInt())
+        }
+        fun settlePage(v: Float) {
+            val cur = scroll.value / pageWpx
+            val t = when {
+                v < -600f -> kotlin.math.ceil(cur)
+                v > 600f -> floor(cur)
+                else -> kotlin.math.round(cur)
+            }.toInt().coerceIn(0, max(pageCountNow - 1, 0))
+            scope.launch { scroll.animateTo(t * pageWpx, spring(0.9f, Spring.StiffnessMediumLow), initialVelocity = -v) }
+        }
 
         // ---- an app carried in from the drawer ----
         val gridCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
         fun cellUnder(at: Offset): Pair<Int, Int>? {
             val g = gridCoords[0]?.takeIf { it.isAttached } ?: return null
             val local = g.windowToLocal(at)
+            if (paged) {
+                val cx = local.x + scroll.value
+                val pg = floor((cx + hPadPx) / pageWpx).toInt().coerceIn(0, max(pageCountNow - 1, 0))
+                val c = floor((cx - pg * pageWpx) / cellPx).toInt().coerceIn(0, cols - 1)
+                val r = floor(local.y / cellPx).toInt().coerceIn(0, fitRows - 1)
+                return c to pg * fitRows + r
+            }
             val c = floor(local.x / cellPx).toInt().coerceIn(0, cols - 1)
             val r = floor(local.y / cellPx).toInt().coerceIn(0, max(gridRowsNow - 1, 0))
             return c to r
         }
         val carried = appDrag?.app
-        val carryCell by remember(appDrag, cols, cellPx) {
+        val carryCell by remember(appDrag, cols, cellPx, paged) {
             derivedStateOf {
                 val d = appDrag
                 if (d?.app == null) null else cellUnder(d.pos)?.let { (c, r) ->
                     val occ = vm.layout.occupantAt(c, r, cols)
                     if (occ != null && (occ.isFolder || (occ.isApp && occ.appKey != d.app?.key))) occ.col to occ.row
-                    else vm.layout.nearestFree(c, r, cols, gridRowsNow, vm.layout.items.firstOrNull { it.appKey == d.app?.key }?.id ?: -1L)
+                    else {
+                        val except = vm.layout.items.firstOrNull { it.appKey == d.app?.key }?.id ?: -1L
+                        if (paged) vm.layout.nearestFree(c, r, cols, (r / fitRows + 1) * fitRows, except, (r / fitRows) * fitRows)
+                        else vm.layout.nearestFree(c, r, cols, gridRowsNow, except)
+                    }
                 }
             }
         }
         // The trash at the top, for an app carried out of a folder.
         val carryTrashPx = with(density) { (topInset + 12.dp + 52.dp + 20.dp).toPx() }
         val carryTrash by rememberUpdatedState(carryTrashPx)
-        if (appDrag != null) DisposableEffect(appDrag, cols, cellPx) {
+        if (appDrag != null) DisposableEffect(appDrag, cols, cellPx, paged) {
             appDrag.onDrop = { app, at ->
                 val folder = appDrag.fromFolder
                 val (c, r) = cellUnder(at) ?: (0 to max(gridRowsNow - 1, 0))
@@ -292,6 +344,7 @@ fun HomeScreen(
                         if (folder != null) vm.layout.removeFromFolder(folder, app.key)
                         val target = vm.layout.occupantAt(c, r, cols)
                         if (target != null && (target.isFolder || (target.isApp && target.appKey != app.key))) vm.layout.mergeInto(app.key, target)
+                        else if (paged) vm.layout.placeApp(app.key, c, r, cols, (r / fitRows + 1) * fitRows, (r / fitRows) * fitRows)
                         else vm.layout.placeApp(app.key, c, r, cols, gridRowsNow)
                     }
                 }
@@ -323,7 +376,8 @@ fun HomeScreen(
         val exitMove by rememberUpdatedState { onMovingChange(null) }
 
         fun beginMove(id: Long, lift: Boolean) {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(Offset.Zero); grow.snapTo(Offset.Zero) }
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.stop(); drag.snapTo(Offset.Zero); grow.snapTo(Offset.Zero) }
+            scroll0 = scroll.value
             settlingId = null
             resizing = false
             dragging = lift
@@ -331,13 +385,23 @@ fun HomeScreen(
         }
 
         fun targetCell(m: Placed): Pair<Int, Int> {
+            if (paged) {
+                val b = basePx(m.col, m.row)
+                val cx = b.x - scroll0 + drag.value.x + scroll.value
+                val cy = b.y + drag.value.y
+                val pg = floor((cx + m.w * cellPx / 2f + hPadPx) / pageWpx).toInt().coerceIn(0, max(pageCountNow - 1, 0))
+                val c = ((cx - pg * pageWpx) / cellPx).roundToInt().coerceIn(0, cols - m.w)
+                val r = (cy / cellPx).roundToInt().coerceIn(0, max(fitRows - m.h, 0))
+                return c to pg * fitRows + r
+            }
             val c = ((m.col * cellPx + drag.value.x) / cellPx).roundToInt().coerceIn(0, cols - m.w)
             val r = ((m.row * cellPx + drag.value.y) / cellPx).roundToInt().coerceIn(0, max(gridRowsNow - m.h, 0))
             return c to r
         }
         fun targetSize(m: Placed): Pair<Int, Int> {
             val w = ((m.w * cellPx + grow.value.x) / cellPx).roundToInt().coerceIn(1, cols - m.col)
-            val h = ((m.h * cellPx + grow.value.y) / cellPx).roundToInt().coerceIn(1, 6)
+            val maxH = if (paged) (fitRows - m.row % fitRows).coerceIn(1, 6) else 6
+            val h = ((m.h * cellPx + grow.value.y) / cellPx).roundToInt().coerceIn(1, maxH)
             return w to h
         }
         // The finger is over the trash at the top: anywhere above the bottom of the bar, with some room.
@@ -380,7 +444,13 @@ fun HomeScreen(
             scope.launch {
                 if (cur != null) {
                     val (tc, tr) = targetCell(cur)
-                    if (vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
+                    if (paged) {
+                        // Keep it where it is on screen while its cell and the page position change under it.
+                        val moved = vm.layout.moveTo(cur.item.id, tc, tr, cols)
+                        val shift = if (moved) basePx(cur.col, cur.row) - basePx(tc, tr) else Offset.Zero
+                        drag.snapTo(drag.value + shift + Offset(scroll.value - scroll0, 0f))
+                        scroll0 = scroll.value
+                    } else if (vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
                         drag.snapTo(drag.value - Offset((tc - cur.col) * cellPx, (tr - cur.row) * cellPx))
                     }
                 }
@@ -421,6 +491,23 @@ fun HomeScreen(
                             },
                         )
                     }
+                    .pointerInput(paged, movingId != null) {
+                        if (!paged || movingId != null) return@pointerInput
+                        val tracker = VelocityTracker()
+                        detectHorizontalDragGestures(
+                            onDragStart = { tracker.resetTracking(); scope.launch { scroll.stop() } },
+                            onDragEnd = { settlePage(tracker.calculateVelocity().x) },
+                            onDragCancel = { settlePage(0f) },
+                        ) { change, dx ->
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val maxS = max(pageCountNow - 1, 0) * pageWpx
+                            val next = scroll.value - dx
+                            // Past the first or last page it gives a little, then springs back.
+                            val v = if (next < 0f || next > maxS) scroll.value - dx * 0.3f else next
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.snapTo(v) }
+                        }
+                    }
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                     .padding(bottom = 10.dp),
@@ -451,6 +538,14 @@ fun HomeScreen(
                                 rows = gridRows,
                                 enter = { enter.value },
                                 translate = if (isMoving || pl.item.id == settlingId) ({ drag.value }) else ({ Offset.Zero }),
+                                origin = when {
+                                    !paged -> null
+                                    isMoving || pl.item.id == settlingId -> ({
+                                        val b = basePx(pl.col, pl.row)
+                                        IntOffset((b.x - scroll0).roundToInt(), b.y.roundToInt())
+                                    })
+                                    else -> ({ cellOffset(pl.col, pl.row) })
+                                },
                                 lifted = isMoving && (dragging || resizing),
                                 locked = movingId != null && !isMoving,
                                 onUnlockTap = { exitMove() },
@@ -484,7 +579,7 @@ fun HomeScreen(
                         val shape = RoundedCornerShape(24.dp)
                         Box(
                             Modifier
-                                .offset { IntOffset((tc * cellPx).roundToInt(), (tr * cellPx).roundToInt()) }
+                                .offset { cellOffset(tc, tr) }
                                 .size(cell)
                                 .padding(3.dp)
                                 .clip(shape)
@@ -505,7 +600,7 @@ fun HomeScreen(
                                 vm.layout.occupantAt(tc, tr, cols, m.item.id)?.let { it.isApp || it.isFolder } == true
                             if (merge) Box(
                                 Modifier
-                                    .offset { IntOffset((tc * cellPx).roundToInt(), (tr * cellPx).roundToInt()) }
+                                    .offset { cellOffset(tc, tr) }
                                     .size(cell)
                                     .padding(1.dp)
                                     .clip(shape)
@@ -513,7 +608,7 @@ fun HomeScreen(
                                     .border(2.5.dp, p.fg, shape),
                             ) else Box(
                                 Modifier
-                                    .offset { IntOffset((tc * cellPx).roundToInt(), (tr * cellPx).roundToInt()) }
+                                    .offset { cellOffset(tc, tr) }
                                     .size(cell * tw, cell * th)
                                     .padding(3.dp)
                                     .clip(shape)
@@ -525,7 +620,8 @@ fun HomeScreen(
                         Box(
                             Modifier
                                 .offset {
-                                    IntOffset((m.col * cellPx + drag.value.x).roundToInt(), (m.row * cellPx + drag.value.y).roundToInt())
+                                    val b = basePx(m.col, m.row)
+                                    IntOffset((b.x - (if (paged) scroll0 else 0f) + drag.value.x).roundToInt(), (b.y + drag.value.y).roundToInt())
                                 }
                                 // Size follows the finger in the layout pass only, with no rebuild.
                                 .layout { measurable, _ ->
@@ -604,6 +700,53 @@ fun HomeScreen(
                         "Long-press to add widgets",
                         color = p.fg3, fontSize = 14.sp,
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(24.dp),
+                    )
+                }
+            }
+        }
+
+        // Hold an item near the left or right edge to turn the page.
+        val carrying = appDrag?.active == true
+        LaunchedEffect(paged, dragging, carrying) {
+            if (!paged || !(dragging || carrying)) return@LaunchedEffect
+            val edge = with(density) { 28.dp.toPx() }
+            var since = 0L
+            while (true) {
+                delay(60)
+                val x = if (carrying) appDrag?.pos?.x ?: continue else finger.value.x
+                val dir = when { x < edge -> -1; x > pageWpx - edge -> 1; else -> 0 }
+                if (dir == 0) { since = 0L; continue }
+                val now = SystemClock.uptimeMillis()
+                if (since == 0L) since = now
+                if (now - since >= 450L) {
+                    val cur = (scroll.value / pageWpx).roundToInt()
+                    val t = (cur + dir).coerceIn(0, max(pageCountNow - 1, 0))
+                    if (t != cur) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        scroll.animateTo(t * pageWpx, tween(320, easing = FastOutSlowInEasing))
+                    }
+                    since = SystemClock.uptimeMillis() + 250L
+                }
+            }
+        }
+
+        // Page dots above the navigation bar.
+        if (paged && pageCount > 1) {
+            val ink = LocalLabelColor.current ?: p.fg
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .padding(bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                repeat(pageCount) { i ->
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .graphicsLayer { alpha = 1f - (kotlin.math.abs(scroll.value / pageWpx - i)).coerceIn(0f, 1f) * 0.7f }
+                            .clip(CircleShape)
+                            .background(ink),
                     )
                 }
             }
@@ -746,6 +889,7 @@ private fun PlacedItem(
     rows: Int,
     enter: () -> Float,
     translate: () -> Offset,
+    origin: (() -> IntOffset)? = null,
     lifted: Boolean,
     locked: Boolean,
     onUnlockTap: () -> Unit,
@@ -762,7 +906,7 @@ private fun PlacedItem(
     val density = LocalDensity.current
     val offset = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
     // Rows nearer the bottom appear first when the home screen comes back.
-    val delay = if (rows <= 1) 0f else (rows - 1 - pl.row).coerceIn(0, rows - 1).toFloat() / rows * 0.25f
+    val delay = if (rows <= 1) 0f else (rows - 1 - pl.row % rows).coerceIn(0, rows - 1).toFloat() / rows * 0.25f
     val gap = 6.dp
     val item = pl.item
     var menu by remember { mutableStateOf(false) }
@@ -774,7 +918,7 @@ private fun PlacedItem(
     val holdEnd by rememberUpdatedState(onHoldEnd)
     Box(
         Modifier
-            .offset { offset }
+            .offset { origin?.invoke() ?: offset }
             .size(cell * pl.w, cell * pl.h)
             // Read before the item moves with the finger, so drag distances are measured on the screen, not on the item.
             // Stays on while another item is picked up, so holding this one switches to it straight away.

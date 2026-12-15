@@ -120,7 +120,7 @@ fun SettingsScreen(
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tab != null) {
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(p.card).clickable { onTabChange(null) },
+                    Modifier.size(40.dp).clip(CircleShape).background(p.card).clickable { onTabChange(if (tab == SettingsTab.HIDDEN) SettingsTab.DRAWER else null) },
                     contentAlignment = Alignment.Center,
                 ) { Text("‹", color = p.fg, fontSize = 24.sp) }
                 Spacer(Modifier.width(14.dp))
@@ -175,6 +175,7 @@ fun SettingsScreen(
                 }
                 SettingsTab.WALLPAPER -> wallpaperItems(vm)
                 SettingsTab.PRESETS -> presetItems(vm)
+                SettingsTab.HIDDEN -> hiddenItems(vm)
                 SettingsTab.ICONS -> {
                         item {
                 val sample = vm.apps.filter { it.key !in prefs.hiddenApps }.take(5)
@@ -244,10 +245,10 @@ fun SettingsScreen(
                         item {
                             SwitchRow(
                                 "Home screen only", prefs.homeOnly,
-                                "Every app sits on your home screen, new ones included. Swiping up only searches. Hiding an app takes it off the home screen.",
+                                "Your first home page stays as it is. Every other app goes on the pages after it, which you swipe left and right. Swiping up only searches. Turning this off puts your home back as it was.",
                             ) { vm.setHomeOnly(it) }
                         }
-                        item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
+                        if (!prefs.homeOnly) item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
                         item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText) { prefs.drawerText = it } }
             item {
                 SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..1f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
@@ -268,34 +269,20 @@ fun SettingsScreen(
             if (prefs.menuBlur) item {
                 SliderRow("Blur strength", prefs.blurStrength, 0.1f..1f, valueText = "${(prefs.blurStrength * 100).roundToInt()}%") { prefs.blurStrength = it }
             }
-            if (prefs.drawerLayout == DrawerLayout.GRID) item {
+            if (prefs.drawerLayout == DrawerLayout.GRID && !prefs.homeOnly) item {
                 ChoiceRow("Columns", (3..6).map { it to "$it" }, prefs.drawerColumns) { prefs.drawerColumns = it }
             }
-            item { SwitchRow("Labels in drawer", prefs.drawerLabels) { prefs.drawerLabels = it } }
-            if (prefs.drawerLabels) item {
+            if (!prefs.homeOnly) item { SwitchRow("Labels in drawer", prefs.drawerLabels) { prefs.drawerLabels = it } }
+            if (prefs.drawerLabels && !prefs.homeOnly) item {
                 SliderRow("Text size", prefs.drawerLabelSize, 9f..18f, steps = 8, valueText = "${prefs.drawerLabelSize.roundToInt()}") { prefs.drawerLabelSize = it }
             }
-            item { SwitchRow("Search bar", prefs.drawerSearch, "Hide it for a cleaner drawer. Swiping up to search still works.") { prefs.drawerSearch = it } }
-            if (prefs.drawerSearch) item { SwitchRow("Search bar at the bottom", prefs.drawerSearchBottom) { prefs.drawerSearchBottom = it } }
+            if (!prefs.homeOnly) item { SwitchRow("Search bar", prefs.drawerSearch, "Hide it for a cleaner drawer. Swiping up to search still works.") { prefs.drawerSearch = it } }
+            if (prefs.drawerSearch || prefs.homeOnly) item { SwitchRow("Search bar at the bottom", prefs.drawerSearchBottom) { prefs.drawerSearchBottom = it } }
             item { SwitchRow("Open keyboard with the drawer", prefs.drawerAutoKeyboard) { prefs.drawerAutoKeyboard = it } }
-            val hidden = vm.apps.filter { it.key in prefs.hiddenApps }
             item {
-                Text(
-                    if (hidden.isEmpty()) "No hidden apps. Long-press an app in the drawer to hide it." else "Hidden apps (tap to show again)",
-                    color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                )
-            }
-            hidden.forEach { app ->
-                item(key = "hidden-" + app.key) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { vm.setHidden(app, false) }.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AppIcon(app, prefs.iconStyle, prefs.iconShape, 34.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(app.label, color = p.fg, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                        Text("Show", color = p.accent, fontSize = 14.sp)
-                    }
+                val n = vm.apps.count { it.key in prefs.hiddenApps }
+                Column(Modifier.padding(vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.card).padding(vertical = 6.dp)) {
+                    MenuRow(SettingsTab.HIDDEN, (if (n == 0) tr("None") else tr("%d apps").format(n)) to false) { onTabChange(SettingsTab.HIDDEN) }
                 }
             }
 
@@ -438,7 +425,7 @@ fun SettingsScreen(
                     context.startSafely(HomeRole.settingsIntent())
                 }
             }
-            item { Text("Monodot 3.0.9", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 3.0.10", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -458,6 +445,7 @@ enum class SettingsTab(val label: String, val sprite: List<String>) {
     STATUS_BAR("Status bar", Sprites.STATUS),
     PERMISSIONS("Accessibility and permissions", Sprites.SHIELD),
     PRESETS("Presets", Sprites.SAVE),
+    HIDDEN("Hidden apps", Sprites.HIDDEN),
     LANGUAGE("Language", Sprites.GLOBE),
     ABOUT("About", Sprites.INFO),
 }
@@ -514,8 +502,9 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.PERMISSIONS -> (if (StatusIcons.canWrite(LocalContext.current)) "Ready" else "Setup needed") to false
         SettingsTab.REFRESH -> (if (prefs.refreshMode == "adaptive") "Adaptive" else "Standard") to false
         SettingsTab.PRESETS -> "Save and load" to false
+        SettingsTab.HIDDEN -> "" to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "3.0.9" to false
+        SettingsTab.ABOUT -> "3.0.10" to false
     }
 }
 
@@ -750,4 +739,37 @@ private fun themeLabel(m: ThemeMode): String = when (m) {
     ThemeMode.DARK -> tr("Dark")
     ThemeMode.LIGHT -> if (I18n.lang == "id") "Terang" else "Light"
     ThemeMode.SYSTEM -> tr("System")
+}
+
+/** Hidden apps: one tidy card, a row per app with a Show button. */
+private fun LazyListScope.hiddenItems(vm: LauncherViewModel) {
+    val prefs = vm.prefs
+    val hidden = vm.apps.filter { it.key in prefs.hiddenApps }
+    item {
+        val p = LocalPalette.current
+        Text(
+            if (hidden.isEmpty()) "No hidden apps. Long-press an app to hide it." else "Hidden apps don't show on home, in the drawer or in search.",
+            color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+        )
+    }
+    if (hidden.isNotEmpty()) item(key = "hidden-card") {
+        val p = LocalPalette.current
+        Column(Modifier.padding(vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.card).padding(vertical = 6.dp)) {
+            hidden.forEachIndexed { i, app ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(app, prefs.iconStyle, prefs.iconShape, 42.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(app.label, color = p.fg, fontSize = 16.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    PillButton("Show", primary = false) { vm.setHidden(app, false) }
+                }
+                if (i < hidden.lastIndex) {
+                    Box(Modifier.padding(start = 72.dp, end = 18.dp).fillMaxWidth().height(1.dp).background(p.line))
+                }
+            }
+        }
+    }
 }
