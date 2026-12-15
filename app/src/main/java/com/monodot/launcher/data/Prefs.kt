@@ -26,8 +26,8 @@ enum class IconShape(val label: String) { CIRCLE("Circle"), SQUIRCLE("Squircle")
 enum class LabelFont(val label: String) { SANS("Launcher font"), MONO("Mono"), DOTS("Dots") }
 enum class DrawerLayout(val label: String) { GRID("Grid"), LIST("List") }
 /** How apps sit on the pages other than the home page. */
-enum class PageOrder(val label: String) { ALPHA("A to Z"), FREE("Free"), NEWEST("Newly installed") }
-enum class DrawerOrder(val label: String) { ALPHA("A to Z"), NEWEST("Newly installed") }
+enum class PageOrder(val label: String) { ALPHA("A to Z"), FREE("Free"), NEWEST("Newest") }
+enum class DrawerOrder(val label: String) { ALPHA("A to Z"), NEWEST("Newest") }
 enum class BarIcons(val label: String) { WHITE("White"), BLACK("Black") }
 enum class TimeFormat(val label: String) { SYSTEM("System"), H24("24-hour"), H12("12-hour") }
 enum class SwipeAction(val label: String) {

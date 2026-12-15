@@ -251,10 +251,10 @@ fun SettingsScreen(
                                 "Your home page stays as it is. Every other app goes on the other pages, which you swipe left and right. Turning this off puts your home back as it was.",
                             ) { vm.setHomeOnly(it) }
                         }
-                        item {
+                        if (prefs.homeOnly) item {
                             ChoiceRow("Other pages", PageOrder.entries.map { it to it.label }, prefs.pageOrder) { prefs.pageOrder = it }
                         }
-                        item {
+                        if (prefs.homeOnly) item {
                             Text(
                                 when (prefs.pageOrder) {
                                     PageOrder.ALPHA -> "Apps on pages other than your home page stay in A to Z order, also when you move them back from home."
@@ -448,7 +448,7 @@ fun SettingsScreen(
                 }
             }
             item { ActionRow("Setup", "Choose the first options again", onClick = onOpenGuide) }
-            item { Text("Monodot 3.0.26", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 3.0.27", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -527,7 +527,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.PRESETS -> "Save and load" to false
         SettingsTab.HIDDEN -> "" to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "3.0.26" to false
+        SettingsTab.ABOUT -> "3.0.27" to false
     }
 }
 

@@ -227,7 +227,7 @@ object I18n {
         "Other pages" to "Halaman lain",
         "A to Z" to "Abjad (A-Z)",
         "Free" to "Bebas",
-        "Newly installed" to "Baru diinstal",
+        "Newest" to "Terbaru",
         "App list order" to "Urutan daftar aplikasi",
         "Apps on pages other than your home page are ordered by install date, newest first." to "Aplikasi di halaman selain halaman utama diurutkan dari yang paling baru diinstal.",
         "Back to its page" to "Kembalikan ke halaman semula",

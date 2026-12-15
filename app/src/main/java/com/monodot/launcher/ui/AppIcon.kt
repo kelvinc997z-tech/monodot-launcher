@@ -110,20 +110,26 @@ fun AppLabel(
     val p = LocalPalette.current
     if (font == LabelFont.DOTS) {
         val wide = remember(text) { text.any(DotFont::isWide) }
-        val cols = if (wide) 82 else 58
-        // A single long word ("Authenticator") gets finer dots rather than being cut in the middle.
-        val shrink = remember(text, lines) {
-            if (wide || lines <= 1) 1f else {
+        // Where room is short (a widget right below), the whole name gets evenly smaller instead of one line being squashed.
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier,
+            contentAlignment = if (align == TextAlign.Start) Alignment.TopStart else Alignment.TopCenter,
+        ) {
+            val basePitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f)
+            // Under an icon the name has a fixed width; in a list row it may use the whole row.
+            val fullCols = if (align == TextAlign.Start && constraints.hasBoundedWidth)
+                (maxWidth.value / (if (wide) basePitch * 0.72f else basePitch)).toInt().coerceAtLeast(20) else 0
+            val cols = if (fullCols > 0) fullCols else if (wide) 82 else 58
+            // A single long word ("Authenticator") gets finer dots rather than being cut in the middle.
+            val shrink = remember(text, lines, cols) {
                 val longest = DotFont.sanitize(text).split(' ').maxOfOrNull { DotFont.layout(it).columns } ?: 0
-                if (longest > cols) (cols.toFloat() / longest).coerceAtLeast(0.7f) else 1f
+                if (wide || (lines <= 1 && fullCols == 0)) 1f
+                else if (longest > cols) (cols.toFloat() / longest).coerceAtLeast(0.7f) else 1f
             }
-        }
-        val pitch = (sizeSp / 9f).coerceIn(1.1f, 2.4f) * shrink
-        // CJK uses a finer, taller grid so each character keeps its strokes; about 1.7x the height of capitals.
-        val dot = if (wide) pitch * 0.72f else pitch
-        val rows = remember(text, lines, shrink) { dotLines(DotFont.sanitize(text), (cols / shrink).toInt(), lines) }
-        // Where the room is short (a widget right below), the whole name gets evenly smaller instead of one line being squashed.
-        androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
+            val pitch = basePitch * shrink
+            // CJK uses a finer, taller grid so each character keeps its strokes; about 1.7x the height of capitals.
+            val dot = if (wide) pitch * 0.72f else pitch
+            val rows = remember(text, lines, shrink, cols) { dotLines(DotFont.sanitize(text), (cols / shrink).toInt(), if (fullCols > 0) maxOf(lines, 2) else lines) }
             // Where room is short, the lines first sit closer together and may use the gap above the widget;
             // only then does the name get a touch smaller, never by much.
             val bounded = constraints.hasBoundedHeight
@@ -134,7 +140,8 @@ fun AppLabel(
             val k = if (bounded && need > 0) (room / need).coerceIn(0.85f, 1f) else 1f
             Column(
                 Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((lineGap * k).dp),
+                horizontalAlignment = if (align == TextAlign.Start) Alignment.Start else Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy((lineGap * k).dp),
             ) {
                 rows.forEach { DotMatrixText(it, dotPitch = (dot * k).dp, color = LocalLabelColor.current ?: p.fg) }
             }
