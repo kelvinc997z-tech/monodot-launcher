@@ -31,7 +31,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: LauncherViewModel = viewModel()
             MonodotTheme(vm.prefs) {
-                LauncherApp(vm, homePresses)
+                androidx.compose.runtime.CompositionLocalProvider(com.monodot.launcher.ui.LocalNewApps provides (if (vm.prefs.newMark) vm.prefs.newApps else emptySet())) {
+                    LauncherApp(vm, homePresses)
+                }
             }
         }
     }

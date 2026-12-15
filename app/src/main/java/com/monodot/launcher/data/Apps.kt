@@ -25,6 +25,8 @@ data class AppEntry(
     val tintable: Boolean,
     /** Shown as the app's own icon (full colour, no disc) whatever the icon style. */
     val keepsOriginal: Boolean = false,
+    /** When the app was first installed, for sorting newest first. */
+    val installedAt: Long = 0L,
 ) {
     val packageName: String get() = component.packageName
 }

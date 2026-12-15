@@ -72,6 +72,7 @@ import com.monodot.launcher.LauncherViewModel
 import com.monodot.launcher.data.Accent
 import com.monodot.launcher.data.DotShape
 import com.monodot.launcher.data.DrawerLayout
+import com.monodot.launcher.data.PageOrder
 import com.monodot.launcher.data.BarIcons
 import com.monodot.launcher.data.IconShape
 import com.monodot.launcher.data.IconStyle
@@ -247,8 +248,25 @@ fun SettingsScreen(
                         item {
                             SwitchRow(
                                 "Home screen only", prefs.homeOnly,
-                                "Your home page stays as it is. Every other app goes on the other pages, in A to Z order, which you swipe left and right. Turning this off puts your home back as it was.",
+                                "Your home page stays as it is. Every other app goes on the other pages, which you swipe left and right. Turning this off puts your home back as it was.",
                             ) { vm.setHomeOnly(it) }
+                        }
+                        item {
+                            ChoiceRow("Other pages", PageOrder.entries.map { it to it.label }, prefs.pageOrder) { prefs.pageOrder = it }
+                        }
+                        item {
+                            Text(
+                                when (prefs.pageOrder) {
+                                    PageOrder.ALPHA -> "Apps on pages other than your home page stay in A to Z order, also when you move them back from home."
+                                    PageOrder.NEWEST -> "Apps on pages other than your home page are ordered by install date, newest first."
+                                    PageOrder.FREE -> "Apps on pages other than your home page stay where you put them."
+                                },
+                                color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
+                            )
+                        }
+                        item { SwitchRow("NEW label on new apps", prefs.newMark, "A small NEW above apps you just installed, until you have opened them twice") { prefs.newMark = it } }
+                        if (!prefs.homeOnly) item {
+                            ChoiceRow("App list order", com.monodot.launcher.data.DrawerOrder.entries.map { it to it.label }, prefs.drawerOrder) { prefs.drawerOrder = it }
                         }
                         if (!prefs.homeOnly) item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
                         item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText) { prefs.drawerText = it } }

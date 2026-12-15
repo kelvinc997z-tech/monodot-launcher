@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Rect as CRect
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -194,6 +195,16 @@ fun CRect.toScreen(view: View): Rect {
 /** Text colour for app names where it was chosen (the drawer); null follows the theme. */
 val LocalLabelColor = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.graphics.Color?> { null }
 
+/** Apps installed lately, which wear a small NEW over their icon until they have been opened twice. */
+val LocalNewApps = androidx.compose.runtime.compositionLocalOf<Set<String>> { emptySet() }
+
+/** The small NEW over a new app's icon, in dots. It takes no room, so the icon stays where it was. */
+@Composable
+fun NewMark(modifier: Modifier = Modifier) {
+    val ink = LocalLabelColor.current ?: LocalPalette.current.fg
+    DotMatrixText("NEW", modifier, dotPitch = 1.5.dp, color = ink)
+}
+
 /** A tappable app with a long-press menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -261,12 +272,21 @@ fun AppTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            AppIcon(
-                app, style, shape, iconSize,
-                Modifier
-                    .graphicsLayer { val k = scale.value; scaleX = k; scaleY = k }
-                    .onPlaced { coords[0] = it },
-            )
+            Box(contentAlignment = Alignment.TopCenter) {
+                AppIcon(
+                    app, style, shape, iconSize,
+                    Modifier
+                        .graphicsLayer { val k = scale.value; scaleX = k; scaleY = k }
+                        .onPlaced { coords[0] = it },
+                )
+                if (app.key in LocalNewApps.current) {
+                    NewMark(Modifier.layout { m, c ->
+                        // Sits just above the icon without taking any room.
+                        val pl = m.measure(c.copy(minWidth = 0, minHeight = 0))
+                        layout(0, 0) { pl.place(-pl.width / 2, -pl.height - 3.dp.roundToPx()) }
+                    }.align(Alignment.TopCenter))
+                }
+            }
             if (showLabel) {
                 Spacer(Modifier.height(6.dp))
                 AppLabel(

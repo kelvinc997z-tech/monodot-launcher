@@ -95,6 +95,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -350,7 +351,7 @@ fun HomeScreen(
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
         val spreadPx = with(density) { spread.toPx() }
-        LaunchedEffect(items, cols, fitRows, paged, homePage) {
+        LaunchedEffect(items, cols, fitRows, paged, homePage, prefs.pageOrder, appsByKey, movingId == null) {
             vm.layout.pageRows = if (paged) fitRows else 0
             vm.layout.homePage = homePage
             // The app drawer home used to be one page anchored to the bottom. Once, lift it so it fits on its page.
@@ -359,6 +360,20 @@ fun HomeScreen(
                 vm.layout.liftInto(fitRows)
             }
             vm.layout.ensurePlaced(cols, if (paged) fitRows else homeRows)
+            // A to Z: the pages other than home keep every app and folder in order, also ones just added or put back.
+            if (paged && prefs.pageOrder != com.monodot.launcher.data.PageOrder.FREE && appsByKey.isNotEmpty() && movingId == null) {
+                // After a drop, let the app settle first, then everything glides into order.
+                delay(380)
+                val label: (HomeItem) -> String = { it.appKey?.let { k -> appsByKey[k]?.label } ?: it.folderName }
+                val byName = compareBy(String.CASE_INSENSITIVE_ORDER, label)
+                val order = if (prefs.pageOrder == com.monodot.launcher.data.PageOrder.NEWEST) {
+                    // Newest installed first. A folder counts as new as the newest app inside it.
+                    compareByDescending<HomeItem> { h ->
+                        h.appKey?.let { k -> appsByKey[k]?.installedAt } ?: (h.apps.orEmpty().maxOfOrNull { k -> appsByKey[k]?.installedAt ?: 0L } ?: 0L)
+                    }.then(byName)
+                } else byName
+                vm.layout.sortAppPages(cols, order)
+            }
         }
         // One spare row under the last one, so something can be dropped below it.
         val gridRows = if (paged) fitRows else max(homeRows, usedRows + 1)
@@ -473,7 +488,8 @@ fun HomeScreen(
         // Dragging an app on a page other than home, the bar at the top splits: the left half takes it to home.
         val onHomePage by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() == prefs.homePage } }
         val movingIsWidget = placed.firstOrNull { it.item.id == movingId }?.item?.widget != null
-        val split = dragging && movingId != null && !movingIsWidget && !onHomePage
+        // On the home page the left half sends it back to the other pages, and the right half hides the app.
+        val split = dragging && movingId != null && !movingIsWidget && paged
         val splitNow by rememberUpdatedState(split)
         fun inTrash(pos: Offset) = pos.y < trashBottomPx &&
             (if (splitNow) pos.x >= pageWpx * 0.5f && pos.x < pageWpx * 0.94f else pos.x > trashSidePx && pos.x < pageWpx - trashSidePx)
@@ -482,7 +498,6 @@ fun HomeScreen(
         var homeHot by remember { mutableStateOf(false) }
         // Right after a jump to home, the finger is still up in the bar: the trash waits until it has left.
         var trashWait by remember { mutableStateOf(false) }
-        fun sortPages() = vm.layout.sortAppPages(cols) { it.appKey?.let { k -> appsByKey[k]?.label } ?: it.folderName }
         val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
         LaunchedEffect(dragging, folderCarry) {
             trashArmed = false
@@ -513,7 +528,7 @@ fun HomeScreen(
                     homeHot = true
                     val now = SystemClock.uptimeMillis()
                     if (since == 0L) since = now
-                    if (now - since >= 320L) {
+                    if (!onHomePage && now - since >= 320L) {
                         // Held over Home: jump to the home page with the app still in hand.
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         trashWait = true
@@ -528,11 +543,11 @@ fun HomeScreen(
         var undoItem by remember { mutableStateOf<HomeItem?>(null) }
         var undoUnhide by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(undoItem) { if (undoItem != null) { delay(4500); undoItem = null; undoUnhide = null } }
-        fun takeOff(id: Long) {
+        fun takeOff(id: Long, hide: Boolean = false) {
             val item = vm.layout.items.firstOrNull { it.id == id }
             val key = item?.appKey
-            val newlyHidden = if (key != null && prefs.homeOnly && key !in prefs.hiddenApps) key else null
-            vm.takeOffHome(id)
+            val newlyHidden = if (key != null && (prefs.homeOnly || hide) && key !in prefs.hiddenApps) key else null
+            if (hide) vm.hideFromHome(id) else vm.takeOffHome(id)
             // An Android widget can't come back once it's gone, so only Monodot's own items get an undo.
             if (item != null && item.appWidgetId == -1) { undoItem = item; undoUnhide = newlyHidden }
         }
@@ -674,6 +689,27 @@ fun HomeScreen(
 
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
         fun dropAt(id: Long, thenExit: Boolean) {
+            // On the home page, let go over the left half of the bar: back to the other pages, where it came from.
+            if (dragging && onHomePage && inHomeZone(finger.value)) {
+                val cur = placedNow.firstOrNull { it.item.id == id }
+                dragging = false
+                val back = cur?.item?.opt("back", "")?.split(",")?.mapNotNull { it.toIntOrNull() }
+                    ?.takeIf { it.size == 2 && prefs.pageOrder == com.monodot.launcher.data.PageOrder.FREE }?.let { it[0] to it[1] }
+                settlingId = id
+                vanishingId = id
+                onMovingChange(null)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch {
+                    vanish.snapTo(1f)
+                    vanish.animateTo(0f, tween(180, easing = FastOutLinearInEasing))
+                    vm.layout.moveOffHome(id, cols, back)
+                    drag.snapTo(Offset.Zero)
+                    if (settlingId == id) settlingId = null
+                    vanishingId = null
+                    vanish.snapTo(1f)
+                }
+                return
+            }
             // Let go over Home in the bar: it goes on the home page, in the free spot nearest the top.
             if (dragging && inHomeZone(finger.value)) {
                 val cur = placedNow.firstOrNull { it.item.id == id }
@@ -681,7 +717,8 @@ fun HomeScreen(
                 val hp = prefs.homePage
                 val spot = vm.layout.nearestFree(0, hp * fitRows, cols, (hp + 1) * fitRows, id, hp * fitRows)
                 if (cur != null && spot != null && vm.layout.moveTo(id, spot.first, spot.second, cols)) {
-                    if (prefs.homeOnly && cur.item.isApp) sortPages()
+                    // Remember where it came from, so it can go back there later.
+                    if (cur.row / fitRows != hp) vm.layout.setOption(id, "back", "${cur.col},${cur.row}")
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onMovingChange(null)
                     scope.launch {
@@ -717,10 +754,11 @@ fun HomeScreen(
                 settlingId = id
                 vanishingId = id
                 onMovingChange(null)
+                val hide = onHomePage && placedNow.firstOrNull { it.item.id == id }?.item?.isApp == true
                 scope.launch {
                     vanish.snapTo(1f)
                     vanish.animateTo(0f, tween(180, easing = FastOutLinearInEasing))
-                    takeOff(id)
+                    takeOff(id, hide)
                     drag.snapTo(Offset.Zero)
                     if (settlingId == id) settlingId = null
                     vanishingId = null
@@ -745,9 +783,7 @@ fun HomeScreen(
                         val shift = if (moved) basePx(cur.col, cur.row) - basePx(tc, tr) else Offset.Zero
                         drag.snapTo(drag.value + shift + Offset(scroll.value - scroll0, 0f))
                         scroll0 = scroll.value
-                        // Home screen only: an app brought to the home page leaves the other pages in A to Z order.
-                        val hp = prefs.homePage
-                        if (moved && prefs.homeOnly && cur.item.isApp && cur.row / fitRows != hp && tr / fitRows == hp) sortPages()
+
                     } else if (fitsWith(cur.item.id, tr, cur.h, cur.item.widget == WidgetType.SEARCH) && vm.layout.moveTo(cur.item.id, tc, tr, cols)) {
                         drag.snapTo(drag.value - Offset((tc - cur.col) * cellPx, rowTopPx(tr) - rowTopPx(cur.row)))
                     }
@@ -1209,9 +1245,14 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        DotSprite(Sprites.HOME, if (homeHot) p.onAccent else p.fg, Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("To home", color = if (homeHot) p.onAccent else p.fg, fontSize = 14.sp, maxLines = 1)
+                        if (!onHomePage) {
+                            DotSprite(Sprites.HOME, if (homeHot) p.onAccent else p.fg, Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            when { homeHot -> "Let go"; onHomePage -> "Back to its page"; else -> "To home" },
+                            color = if (homeHot) p.onAccent else p.fg, fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.Center,
+                        )
                     }
                     Row(
                         Modifier
@@ -1225,9 +1266,15 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         val ink = if (hot) p.onAccent else p.fg
-                        DotSprite(TRASH_DOTS, ink, Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (hot) "Let go" else "Remove", color = ink, fontSize = 14.sp, maxLines = 1)
+                        val hides = onHomePage && moving?.item?.isApp == true
+                        if (!hides) {
+                            DotSprite(TRASH_DOTS, ink, Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            when { hot -> "Let go"; hides -> "Hide app"; else -> "Remove" },
+                            color = ink, fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.Center,
+                        )
                     }
                 }
             } else

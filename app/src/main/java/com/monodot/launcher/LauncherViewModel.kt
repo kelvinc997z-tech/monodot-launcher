@@ -157,11 +157,36 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     key = r.key, label = label, searchKey = normalize(label) + " " + normalize(r.label),
                     component = r.info.componentName, user = r.info.user, isSystem = r.isSystem,
                     source = src, icon = bmp, tintable = tint, keepsOriginal = engine.keepsOriginal(src, cfg),
+                    installedAt = runCatching { r.info.firstInstallTime }.getOrDefault(0L),
                 )
             }.sortedWith { a, b -> Collator.getInstance().compare(a.label, b.label) }
         }
         apps = list
         appsByKey = list.associateBy { it.key }
+        noteNewApps(list.map { it.key }.toSet())
+    }
+
+    /** Marks apps that weren't here before as new. The very first time, nothing is new. */
+    private fun noteNewApps(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        val known = prefs.knownApps
+        if (known.isNotEmpty()) {
+            val added = keys - known
+            val fresh = (prefs.newApps + added) intersect keys
+            if (fresh != prefs.newApps) prefs.newApps = fresh
+            val once = prefs.newOpenedOnce intersect fresh
+            if (once != prefs.newOpenedOnce) prefs.newOpenedOnce = once
+        }
+        if (keys != known) prefs.knownApps = keys
+    }
+
+    /** A new app loses its NEW mark on its second opening. */
+    private fun openedNew(key: String) {
+        if (key !in prefs.newApps) return
+        if (key in prefs.newOpenedOnce) {
+            prefs.newApps = prefs.newApps - key
+            prefs.newOpenedOnce = prefs.newOpenedOnce - key
+        } else prefs.newOpenedOnce = prefs.newOpenedOnce + key
     }
 
     private val pickedPacks = java.util.concurrent.ConcurrentHashMap<String, IconPack>()
@@ -245,6 +270,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens [app], growing out of its icon at [bounds] (screen coordinates). */
     fun launch(app: AppEntry, view: View?, bounds: Rect?) {
+        openedNew(app.key)
         // Put the status bar back before another app shows, not after.
         com.monodot.launcher.system.StatusIcons.restore(context, prefs)
         // Accessibility goes off before the app starts, so it never sees it on; give Android a moment to let go of it.
@@ -370,6 +396,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val item = layout.items.firstOrNull { it.id == id }
         val key = item?.appKey
         if (prefs.homeOnly && key != null) prefs.hiddenApps = prefs.hiddenApps + key
+        removeHomeItem(id)
+    }
+
+    /** Hides the app on home from everywhere (it stays in Hidden apps) and takes it off home. */
+    fun hideFromHome(id: Long) {
+        val key = layout.items.firstOrNull { it.id == id }?.appKey
+        if (key != null) prefs.hiddenApps = prefs.hiddenApps + key
         removeHomeItem(id)
     }
 

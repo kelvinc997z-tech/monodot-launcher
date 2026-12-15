@@ -141,7 +141,10 @@ fun AppDrawer(
         if (focusKey > 0) runCatching { focus.requestFocus(); keyboard?.show() }
     }
 
-    val visible = remember(vm.apps, prefs.hiddenApps) { vm.apps.filter { it.key !in prefs.hiddenApps } }
+    val visible = remember(vm.apps, prefs.hiddenApps, prefs.drawerOrder) {
+        val shown = vm.apps.filter { it.key !in prefs.hiddenApps }
+        if (prefs.drawerOrder == com.monodot.launcher.data.DrawerOrder.NEWEST) shown.sortedByDescending { it.installedAt } else shown
+    }
     // With home screen only on there is no app list: only what you search for shows.
     val results = remember(visible, query, prefs.homeOnly) { if (prefs.homeOnly && query.isBlank()) emptyList() else filterApps(visible, query) }
 
@@ -282,6 +285,7 @@ fun AppDrawer(
                                 AppIcon(app, prefs.iconStyle, prefs.iconShape, (40 * prefs.iconScale).dp)
                                 Spacer(Modifier.width(16.dp))
                                 AppLabel(app.label, prefs.labelFont, prefs.drawerSizeFor(app.key) + 4f, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Start)
+                                if (app.key in LocalNewApps.current) NewMark(Modifier.padding(start = 8.dp))
                             }
                             MonoMenu(menuOpen, { menuOpen = false }) { menu(app) { menuOpen = false } }
                         }

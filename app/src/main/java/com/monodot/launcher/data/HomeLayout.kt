@@ -387,6 +387,23 @@ class HomeLayout(private val prefs: Prefs) {
         })
     }
 
+    /**
+     * Takes an item off the home page onto the other pages: back to [back] if that spot is still free,
+     * otherwise the first free spot after home.
+     */
+    fun moveOffHome(id: Long, cols: Int, back: Pair<Int, Int>?): Boolean {
+        val it = items.firstOrNull { x -> x.id == id } ?: return false
+        val pr = pageRows
+        if (pr <= 0) return false
+        if (back != null && back.second / pr != homePage && back.second >= 0 && canPlace(id, back.first, back.second, it.w, it.h, cols)) {
+            update(id) { x -> x.copy(col = back.first, row = back.second) }
+            return true
+        }
+        val (c, r) = findSpot(cellsOf(items, cols, id), it.w.coerceIn(1, cols), it.h, cols, visibleRows)
+        update(id) { x -> x.copy(col = c, row = r) }
+        return true
+    }
+
     fun moveTo(id: Long, col: Int, row: Int, cols: Int): Boolean {
         val it = items.firstOrNull { x -> x.id == id } ?: return false
         if (!canPlace(id, col, row, it.w, it.h, cols)) return false
@@ -495,14 +512,14 @@ class HomeLayout(private val prefs: Prefs) {
      * Lines up the apps and folders on every page except the home page in A to Z order, with no gaps, page after
      * page. Widgets and anything larger than one cell stay where they are.
      */
-    fun sortAppPages(cols: Int, labelOf: (HomeItem) -> String) {
+    fun sortAppPages(cols: Int, order: Comparator<HomeItem>) {
         val pr = pageRows
         if (pr <= 0) return
         val loose = items.filter { it.isPlaced && it.row / pr != homePage && it.w == 1 && it.h == 1 && (it.isApp || it.isFolder) }
         if (loose.isEmpty()) return
         val looseIds = loose.map { it.id }.toSet()
         val blocked = cellsOf(items.filter { it.id !in looseIds }, cols, -1L)
-        val sorted = loose.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { labelOf(it) })
+        val sorted = loose.sortedWith(order)
         val spots = ArrayList<Pair<Int, Int>>()
         var page = 0
         while (spots.size < sorted.size && page < 1000) {
@@ -516,7 +533,8 @@ class HomeLayout(private val prefs: Prefs) {
         }
         val at = HashMap<Long, Pair<Int, Int>>()
         sorted.forEachIndexed { i, it -> if (i < spots.size) at[it.id] = spots[i] }
-        save(items.map { at[it.id]?.let { (c, r) -> it.copy(col = c, row = r) } ?: it })
+        val next = items.map { at[it.id]?.let { (c, r) -> it.copy(col = c, row = r) } ?: it }
+        if (next != items) save(next)
     }
 
     /** Moves everything up so the layout fits in [rows] rows, as far as the empty rows on top allow. */

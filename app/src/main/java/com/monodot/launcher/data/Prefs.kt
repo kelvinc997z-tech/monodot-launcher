@@ -25,6 +25,9 @@ enum class IconStyle(val label: String) {
 enum class IconShape(val label: String) { CIRCLE("Circle"), SQUIRCLE("Squircle"), ROUNDED("Rounded"), NONE("None") }
 enum class LabelFont(val label: String) { SANS("Launcher font"), MONO("Mono"), DOTS("Dots") }
 enum class DrawerLayout(val label: String) { GRID("Grid"), LIST("List") }
+/** How apps sit on the pages other than the home page. */
+enum class PageOrder(val label: String) { ALPHA("A to Z"), FREE("Free"), NEWEST("Newly installed") }
+enum class DrawerOrder(val label: String) { ALPHA("A to Z"), NEWEST("Newly installed") }
 enum class BarIcons(val label: String) { WHITE("White"), BLACK("Black") }
 enum class TimeFormat(val label: String) { SYSTEM("System"), H24("24-hour"), H12("12-hour") }
 enum class SwipeAction(val label: String) {
@@ -107,6 +110,14 @@ class Prefs(context: Context) {
     var blurPicture by stringPref("blur_picture", "")
     var drawerAutoKeyboard by boolPref("drawer_keyboard", false)
     var hiddenApps by stringSetPref("hidden_apps")
+    var pageOrder by enumPref("page_order", PageOrder.ALPHA)
+    var drawerOrder by enumPref("drawer_order", DrawerOrder.ALPHA)
+    var newMark by boolPref("new_mark", true)
+    /** Every app seen so far, to tell which ones were just installed. */
+    var knownApps by stringSetPref("known_apps")
+    /** Apps installed since, shown with a small NEW until opened twice. */
+    var newApps by stringSetPref("new_apps")
+    var newOpenedOnce by stringSetPref("new_opened_once")
     var customLabels by mapPref("custom_labels")
     /** Per-app icons: "pack:<package>:<drawable>" or "file:<path>". */
     var customIcons by mapPref("custom_icons")
