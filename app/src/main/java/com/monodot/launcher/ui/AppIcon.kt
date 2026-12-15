@@ -234,6 +234,7 @@ fun AppTile(
     onMenuDismiss: () -> Unit = {},
     dragOut: AppDragState? = null,
     dragFolder: Long? = null,
+    spotKey: String? = null,
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val view = LocalView.current
@@ -284,7 +285,7 @@ fun AppTile(
                     app, style, shape, iconSize,
                     Modifier
                         .graphicsLayer { val k = scale.value; scaleX = k; scaleY = k }
-                        .onPlaced { coords[0] = it },
+                        .onPlaced { coords[0] = it; if (spotKey != null) IconSpots.map[spotKey] = it },
                 )
                 if (app.key in LocalNewApps.current) {
                     NewMark(Modifier.layout { m, c ->

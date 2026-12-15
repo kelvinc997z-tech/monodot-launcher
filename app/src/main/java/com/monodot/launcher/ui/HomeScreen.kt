@@ -445,14 +445,23 @@ fun HomeScreen(
             val b = basePx(c, r)
             return IntOffset((b.x - (if (paged) scroll.value else 0f)).roundToInt(), b.y.roundToInt())
         }
+        val restPage = remember { intArrayOf(-1) }
+        if (restPage[0] < 0 && pageWpx > 0f) restPage[0] = (scroll.value / pageWpx).roundToInt()
         fun settlePage(v: Float) {
             val cur = scroll.value / pageWpx
+            val from = restPage[0]
+            val base = floor(cur)
+            val frac = cur - base
+            // A page turns on a real flick that has moved a little, or a drag past half the page; anything less springs back.
             val t = when {
-                v < -600f -> kotlin.math.ceil(cur)
-                v > 600f -> floor(cur)
+                v < -1400f && frac > 0.10f -> base + 1f
+                v > 1400f && frac < 0.90f -> base
                 else -> kotlin.math.round(cur)
             }.toInt().coerceIn(0, max(pageCountNow - 1, 0))
-            scope.launch { scroll.animateTo(t * pageWpx, spring(0.9f, Spring.StiffnessMediumLow), initialVelocity = -v) }
+            // A light tick when the page really changes, so you feel it land.
+            if (t != from) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            restPage[0] = t
+            scope.launch { scroll.animateTo(t * pageWpx, spring(1f, Spring.StiffnessLow), initialVelocity = -v * 0.5f) }
         }
 
         // ---- an app carried in from the drawer ----
@@ -586,13 +595,13 @@ fun HomeScreen(
                     homeHot = true
                     val now = SystemClock.uptimeMillis()
                     if (since == 0L) since = now
-                    if (!onHomePage && now - since >= 320L) {
+                    if (!onHomePage && now - since >= 420L) {
                         // Held over Home: jump to the home page with the app still in hand.
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         trashWait = true
                         homeHot = false
                         since = 0L
-                        scroll.animateTo(prefs.homePage * pageWpx, tween(380, easing = FastOutSlowInEasing))
+                        scroll.animateTo(prefs.homePage * pageWpx, tween(620, easing = FastOutSlowInEasing))
                     }
                 } else { since = 0L; homeHot = false }
             }
@@ -611,6 +620,7 @@ fun HomeScreen(
         }
         if (appDrag != null) DisposableEffect(appDrag, cols, cellPx, paged) {
             appDrag.onDrop = { app, at ->
+                var landed = false
                 val folder = appDrag.fromFolder
                 val (c, r) = cellUnder(at) ?: (0 to max(gridRowsNow - 1, 0))
                 val occ = vm.layout.occupantAt(c, r, cols)
@@ -627,6 +637,7 @@ fun HomeScreen(
                         if (folder != null) vm.layout.removeFromFolder(folder, app.key)
                         if (merge) vm.layout.mergeInto(app.key, vm.layout.items.firstOrNull { it.id == target!!.id } ?: target!!)
                         else {
+                            landed = true
                             vm.layout.placeApp(app.key, c, r, cols, (r / fitRows + 1) * fitRows, (r / fitRows) * fitRows)
                             val me = vm.layout.items.firstOrNull { it.appKey == app.key && it.isPlaced }
                             val under = vm.layout.occupantAt(c, r, cols, me?.id ?: -1L)
@@ -659,6 +670,7 @@ fun HomeScreen(
                     }
                 }
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                landed
             }
             onDispose { appDrag.onDrop = null }
         }
@@ -1044,7 +1056,8 @@ fun HomeScreen(
                                 glide = !isMoving && pl.item.id != settlingId,
                                 doomed = (isMoving && overTrash) || pl.item.id == vanishingId,
                                 fade = if (pl.item.id == vanishingId) ({ vanish.value }) else ({ 1f }),
-                                pop = homeSettled,
+                                pop = homeSettled && appDrag?.settling?.key != pl.item.appKey,
+                                hidden = { pl.item.appKey != null && appDrag?.settling?.key == pl.item.appKey },
                                 locked = movingId != null && !isMoving,
                                 onUnlockTap = { exitMove() },
                                 vm = vm,
@@ -1222,9 +1235,12 @@ fun HomeScreen(
         LaunchedEffect(paged, dragging, carrying) {
             edgeDir = 0
             if (!paged || !(dragging || carrying)) return@LaunchedEffect
-            val edge = pageWpx * 0.14f
+            val edge = pageWpx * 0.10f
             var since = 0L
             var turned = false
+            // An app picked up right by the edge doesn't turn the page until the finger has left the edge once.
+            var armed = false
+            var peeked = false
             try {
                 while (true) {
                     delay(40)
@@ -1233,22 +1249,39 @@ fun HomeScreen(
                     val widgetStuck = false
                     val x = if (carrying) appDrag?.pos?.x ?: continue else finger.value.x
                     var dir = when { x < edge -> -1; x > pageWpx - edge -> 1; else -> 0 }
+                    if (dir == 0) armed = true
+                    if (!armed) dir = 0
                     val cur = (scroll.value / pageWpx).roundToInt()
                     if (widgetStuck) dir = 0
                     if ((cur + dir) !in 0 until max(pageCountNow, 1)) dir = 0
                     edgeDir = dir
-                    if (dir == 0) { since = 0L; turned = false; continue }
+                    if (dir == 0) {
+                        // Left the edge before the page turned: the peek slides back.
+                        if (peeked) { peeked = false; scroll.animateTo(cur * pageWpx, spring(1f, Spring.StiffnessMediumLow)) }
+                        since = 0L; turned = false; continue
+                    }
                     val now = SystemClock.uptimeMillis()
                     if (since == 0L) since = now
-                    // The first turn comes quickly; staying at the edge turns again a little slower.
-                    if (now - since >= (if (turned) 600L else 260L)) {
+                    // The first turn waits a little; staying at the edge turns again a little slower.
+                    val wait = if (turned) 950L else 520L
+                    val k = ((now - since).toFloat() / wait).coerceIn(0f, 1f)
+                    if (k < 1f) {
+                        // While it waits, the next page peeks in a little, so you can see it coming.
+                        peeked = true
+                        scroll.snapTo(cur * pageWpx + dir * pageWpx * 0.12f * FastOutSlowInEasing.transform(k))
+                    } else {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        scroll.animateTo((cur + dir) * pageWpx, tween(380, easing = FastOutSlowInEasing))
+                        peeked = false
+                        scroll.animateTo((cur + dir) * pageWpx, tween(560, easing = FastOutSlowInEasing))
+                        restPage[0] = cur + dir
                         turned = true
                         since = SystemClock.uptimeMillis()
                     }
                 }
-            } finally { edgeDir = 0 }
+            } finally {
+                edgeDir = 0
+                if (peeked) scope.launch { scroll.animateTo((scroll.value / pageWpx).roundToInt() * pageWpx, spring(1f, Spring.StiffnessMediumLow)) }
+            }
         }
         // A soft bar at the edge while it is about to turn the page.
         if (paged && (dragging || carrying)) {
@@ -1584,6 +1617,7 @@ private fun PlacedItem(
     glide: Boolean = false,
     doomed: Boolean = false,
     fade: () -> Float = { 1f },
+    hidden: () -> Boolean = { false },
     pop: Boolean = false,
     locked: Boolean,
     onUnlockTap: () -> Unit,
@@ -1637,7 +1671,7 @@ private fun PlacedItem(
                 val g = if (glide) restAnim - rest else Offset.Zero
                 val f = fade()
                 val pi = popIn.value
-                alpha = (local * f * (1f - 0.3f * doomK) * pi.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                alpha = if (hidden()) 0f else (local * f * (1f - 0.3f * doomK) * pi.coerceIn(0f, 1f)).coerceIn(0f, 1f)
                 val s = (0.9f + 0.1f * local) * (1f + 0.06f * liftK) * (1f - 0.12f * doomK) * (0.4f + 0.6f * f) * (0.7f + 0.3f * pi)
                 scaleX = s; scaleY = s
                 translationX = t.x + g.x
@@ -1676,6 +1710,7 @@ private fun PlacedItem(
                 // Beside a widget below, the name may still use the space between the two, keeping a small margin.
                 labelSpill = if (roomBelow) 0.dp else gap * 2 - 2.dp,
                 longPress = false,
+                spotKey = app.key,
                 menuOpen = menu,
                 onMenuDismiss = { menu = false },
             ) { close ->

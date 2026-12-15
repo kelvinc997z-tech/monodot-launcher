@@ -186,6 +186,7 @@ object I18n {
         "Move" to "Pindahkan",
         "Move or resize on home" to "Pindah atau ubah ukuran di layar utama",
         "Move to home" to "Pindah ke layar utama",
+        "Remove from folder" to "Keluarkan dari folder",
         "Name" to "Nama",
         "Name colour" to "Warna nama",
         "No background" to "Tanpa latar",

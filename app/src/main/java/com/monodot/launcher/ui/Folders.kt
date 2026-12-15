@@ -2,6 +2,8 @@ package com.monodot.launcher.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -139,10 +141,13 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, app
     androidx.compose.runtime.CompositionLocalProvider(LocalLabelColor provides null) {
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, spring(0.75f, Spring.StiffnessMediumLow)) }
+    // When an app is pulled out, the folder fades and shrinks away behind it instead of vanishing at once.
+    val away = remember { Animatable(0f) }
+    LaunchedEffect(carrying) { if (carrying) away.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = if (carrying) 0f else grow.value.coerceIn(0f, 1f) }
+            .graphicsLayer { alpha = (grow.value.coerceIn(0f, 1f) * (1f - away.value)).coerceIn(0f, 1f) }
             .background(Color.Black.copy(alpha = 0.45f))
             .pointerInput(Unit) { detectTapGestures { onClose() } },
         contentAlignment = Alignment.Center,
@@ -151,7 +156,7 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, app
             Modifier
                 .fillMaxWidth(0.9f)
                 .heightIn(max = 560.dp)
-                .graphicsLayer { val k = 0.9f + 0.1f * grow.value; scaleX = k; scaleY = k }
+                .graphicsLayer { val k = (0.9f + 0.1f * grow.value) * (1f - 0.08f * away.value); scaleX = k; scaleY = k }
                 .clip(RoundedCornerShape(32.dp))
                 .background(p.card)
                 .pointerInput(Unit) { detectTapGestures { } }
@@ -187,7 +192,20 @@ fun FolderPanel(folderId: Long, vm: LauncherViewModel, cols: Int, rows: Int, app
                             dragOut = appDrag,
                             dragFolder = folderId,
                         ) { close ->
-                            MenuItem("Move to home") { close(); vm.layout.takeOut(folderId, app.key, cols, rows) }
+                            val paged = vm.layout.pageRows > 0
+                            MenuItem("Remove from folder") {
+                                close()
+                                // With pages it goes next to the folder; otherwise it just leaves the folder and stays in the drawer.
+                                if (paged) vm.layout.takeOutToPage(folderId, app.key, cols, item.row / vm.layout.pageRows, item.col to item.row)
+                                else vm.layout.removeFromFolder(folderId, app.key)
+                            }
+                            MenuItem("Move to home") {
+                                close()
+                                if (paged) {
+                                    if (!vm.layout.takeOutToPage(folderId, app.key, cols, vm.layout.homePage))
+                                        android.widget.Toast.makeText(vm.getApplication<android.app.Application>(), tr("No room on the home page"), android.widget.Toast.LENGTH_SHORT).show()
+                                } else vm.layout.takeOut(folderId, app.key, cols, rows)
+                            }
                             MenuItem("App info") { close(); vm.openAppInfo(app) }
                             if (!app.isSystem) MenuItem("Uninstall", danger = true) { close(); vm.uninstall(app) }
                         }

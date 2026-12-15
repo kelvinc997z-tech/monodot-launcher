@@ -29,8 +29,15 @@ class AppDragState {
 
     /** Called when a drag begins (the launcher closes the drawer). */
     var onStart: () -> Unit = {}
-    /** Set by the home screen: places the app at the finger's position. */
-    var onDrop: ((AppEntry, Offset) -> Unit)? = null
+    /** Set by the home screen: places the app at the finger's position. True when it landed as its own icon. */
+    var onDrop: ((AppEntry, Offset) -> Boolean)? = null
+
+    /** After you let go, the app glides from [settleFrom] into its new spot; null once it has landed. */
+    var settling by mutableStateOf<AppEntry?>(null)
+        private set
+    var settleFrom = Offset.Zero
+        private set
+    fun settleDone() { settling = null }
 
     /** The folder the app is being dragged out of, or null when it comes from the drawer. */
     var fromFolder by mutableStateOf<Long?>(null)
@@ -42,7 +49,9 @@ class AppDragState {
     fun move(at: Offset) { pos = at }
     fun drop() {
         val a = app ?: return
-        runCatching { onDrop?.invoke(a, pos) }
+        val at = pos
+        val landed = runCatching { onDrop?.invoke(a, at) == true }.getOrDefault(false)
+        if (landed) { settleFrom = at; settling = a }
         app = null
         fromFolder = null
     }
@@ -123,4 +132,9 @@ fun Modifier.drawerItemGestures(
                 }
             }
         }
+}
+
+/** Where each app icon on home sits, so an app you let go of can glide into it. */
+object IconSpots {
+    val map = HashMap<String, LayoutCoordinates>()
 }

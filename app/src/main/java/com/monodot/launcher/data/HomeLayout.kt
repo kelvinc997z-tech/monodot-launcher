@@ -367,6 +367,21 @@ class HomeLayout(private val prefs: Prefs) {
         save(list + HomeItem(nextId(), appKey = appKey, col = spot?.first ?: -1, row = spot?.second ?: -1))
     }
 
+    /**
+     * With pages: takes [appKey] out of its folder and puts it on page [page], near [near] when given, or on the
+     * next page with room when that page is full. False when it had to go to another page.
+     */
+    fun takeOutToPage(folderId: Long, appKey: String, cols: Int, page: Int, near: Pair<Int, Int>? = null): Boolean {
+        val pr = pageRows
+        if (pr <= 0) return false
+        removeFromFolder(folderId, appKey)
+        val (nc, nr) = near ?: (0 to page * pr)
+        val spot = nearestFree(nc, nr, cols, (page + 1) * pr, -1L, page * pr)
+        val at = spot ?: findSpot(cellsOf(items, cols, -1L), 1, 1, cols, visibleRows, page + 1, allowHome = false)
+        save(items + HomeItem(nextId(), appKey = appKey, col = at.first, row = at.second))
+        return spot != null
+    }
+
     /** Takes [appKey] out of one folder without putting it on home. A folder left with one app turns back into that app. */
     fun removeFromFolder(folderId: Long, appKey: String) {
         val f = items.firstOrNull { it.id == folderId && it.isFolder } ?: return

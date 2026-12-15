@@ -1,6 +1,7 @@
 package com.monodot.launcher.ui
 
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInWindow
 import android.app.WallpaperManager
 import android.app.Activity
 import android.appwidget.AppWidgetManager
@@ -871,15 +872,36 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Boolean>) {
         }
 
         // The app you're carrying from the drawer, under your finger.
-        appDrag.app?.let { carried ->
+        // It lifts from under your finger as you pull it out, and after you let go it glides into its new spot.
+        (appDrag.app ?: appDrag.settling)?.let { carried ->
             val iconDp = (56 * prefs.iconScale).dp
             val half = with(androidx.compose.ui.platform.LocalDensity.current) { iconDp.toPx() / 2f }
+            val lift = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
+            val settle = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(carried) { lift.animateTo(1f, androidx.compose.animation.core.spring(0.7f, androidx.compose.animation.core.Spring.StiffnessMediumLow)) }
+            val landing = appDrag.settling == carried && appDrag.app == null
+            LaunchedEffect(carried, landing) {
+                if (!landing) return@LaunchedEffect
+                // Give the new icon a moment to take its place, then glide into it.
+                repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+                settle.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                appDrag.settleDone()
+            }
             Box(
                 Modifier.graphicsLayer {
-                    translationX = appDrag.pos.x - half
-                    translationY = appDrag.pos.y - half * 2.4f
-                    scaleX = 1.12f; scaleY = 1.12f
-                    alpha = 0.95f
+                    val l = lift.value
+                    val k = settle.value
+                    val from = if (appDrag.app != null) appDrag.pos else appDrag.settleFrom
+                    val held = androidx.compose.ui.geometry.Offset(from.x, from.y - half * 1.4f * l)
+                    val spot = if (landing) IconSpots.map[carried.key]?.takeIf { it.isAttached }?.boundsInWindow() else null
+                    val heldScale = 1f + 0.12f * l
+                    val center = if (spot != null) androidx.compose.ui.geometry.lerp(held, spot.center, k) else held
+                    val endScale = spot?.let { it.width / (half * 2f) } ?: heldScale
+                    val sc = heldScale + (endScale - heldScale) * k
+                    translationX = center.x - half
+                    translationY = center.y - half
+                    scaleX = sc; scaleY = sc
+                    alpha = if (landing && spot == null) 0.95f * (1f - k) else 0.95f + 0.05f * k
                 },
             ) { AppIcon(carried, prefs.iconStyle, prefs.iconShape, iconDp) }
         }
