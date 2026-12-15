@@ -149,6 +149,10 @@ private fun Modifier.holdToMove(
     val pickUpMs = (viewConfiguration.longPressTimeoutMillis * 3 / 5).coerceIn(220L, 320L)
     val menuMs = 520L
     val slop = viewConfiguration.touchSlop
+    // Once picked up, a little shake of the finger doesn't count as a move; with the menu open, even less so,
+    // so there's time to lift the finger and tap an item in the menu.
+    val holdSlop = slop * 2f
+    val menuSlop = 32.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val id = down.id
@@ -184,7 +188,7 @@ private fun Modifier.holdToMove(
                 val prev = c.previousPosition
                 ev.changes.forEach { it.consume() }
                 if (!moved) {
-                    if ((pos - anchor).getDistance() > slop) {
+                    if ((pos - anchor).getDistance() > (if (menuOpen) menuSlop else holdSlop)) {
                         moved = true
                         if (menuOpen) { menuOpen = false; onMenuClose() }
                         onDrag(pos - anchor)
@@ -487,12 +491,15 @@ fun HomeScreen(
         var reflow by remember { mutableStateOf<Map<Long, Pair<Int, Int>>>(emptyMap()) }
         // While dragging, home shrinks a little toward the bottom. The item in hand gets this nudge so it stays
         // under the finger while everything around it shrinks.
+        // The page shrinks only once the item really moves, not while it's just held (so a menu can open in place).
+        var handMoved by remember { mutableStateOf(false) }
+        LaunchedEffect(dragging) { if (!dragging) handMoved = false }
         val dragZoom by animateFloatAsState(
-            if ((dragging && movingId != null) || (appDrag?.active == true && appDrag.fromFolder != null)) 1f else 0f,
+            if ((dragging && movingId != null && handMoved) || (appDrag?.active == true && appDrag.fromFolder != null)) 1f else 0f,
             spring(0.86f, Spring.StiffnessMediumLow), label = "dragZoom",
         )
         var zoomAnchor by remember { mutableStateOf(Offset.Zero) }
-        LaunchedEffect(dragging) { if (dragging && finger.value.y < 1e6f) zoomAnchor = finger.value }
+        LaunchedEffect(handMoved) { if (handMoved && finger.value.y < 1e6f) zoomAnchor = finger.value }
         val heightPx = with(density) { maxHeight.toPx() }
         fun zoomFix(): Offset {
             val z = dragZoom
@@ -714,6 +721,24 @@ fun HomeScreen(
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
         fun dropAt(id: Long, thenExit: Boolean) {
             // On the home page, let go over the left half of the bar: back to the other pages, where it came from.
+            if (dragging && onHomePage && inHomeZone(finger.value) && !prefs.homeOnly) {
+                // App drawer mode: the left half just takes it off home; it stays in the drawer.
+                dragging = false
+                settlingId = id
+                vanishingId = id
+                onMovingChange(null)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch {
+                    vanish.snapTo(1f)
+                    vanish.animateTo(0f, tween(180, easing = FastOutLinearInEasing))
+                    takeOff(id)
+                    drag.snapTo(Offset.Zero)
+                    if (settlingId == id) settlingId = null
+                    vanishingId = null
+                    vanish.snapTo(1f)
+                }
+                return
+            }
             if (dragging && onHomePage && inHomeZone(finger.value)) {
                 val cur = placedNow.firstOrNull { it.item.id == id }
                 dragging = false
@@ -976,7 +1001,7 @@ fun HomeScreen(
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     beginMove(pl.item.id, lift = true)
                                 },
-                                onHoldDrag = { d -> scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + d) } },
+                                onHoldDrag = { d -> handMoved = true; scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + d) } },
                                 onHoldMenu = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                                 onOpenFolder = { openFolder = it },
                                 onHoldEnd = { moved, menuShown ->
@@ -1061,7 +1086,7 @@ fun HomeScreen(
                                 .border(2.dp, p.accent, shape)
                                 .pointerInput(m.item.id) {
                                     detectDragGestures(
-                                        onDragStart = { dragging = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                        onDragStart = { dragging = true; handMoved = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                                         onDragEnd = { dropAt(m.item.id, thenExit = false) },
                                         onDragCancel = {
                                             dragging = false
@@ -1269,12 +1294,13 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        if (!onHomePage) {
-                            DotSprite(Sprites.HOME, if (homeHot) p.onAccent else p.fg, Modifier.size(16.dp))
+                        val drawerRemove = onHomePage && !prefs.homeOnly
+                        if (!onHomePage || drawerRemove) {
+                            DotSprite(if (drawerRemove) TRASH_DOTS else Sprites.HOME, if (homeHot) p.onAccent else p.fg, Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(
-                            when { homeHot -> "Let go"; onHomePage -> "Back to its page"; else -> "To home" },
+                            when { homeHot -> "Let go"; drawerRemove -> "Remove"; onHomePage -> "Back to its page"; else -> "To home" },
                             color = if (homeHot) p.onAccent else p.fg, fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.Center,
                         )
                     }
