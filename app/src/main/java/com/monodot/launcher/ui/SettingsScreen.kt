@@ -468,7 +468,7 @@ private fun LazyListScope.settingsMenu(vm: LauncherViewModel, open: (SettingsTab
         listOf(SettingsTab.LOOK, SettingsTab.WALLPAPER, SettingsTab.REFRESH),
         listOf(SettingsTab.ICONS, SettingsTab.HOME, SettingsTab.DRAWER),
         listOf(SettingsTab.GESTURES, SettingsTab.STATUS_BAR, SettingsTab.PERMISSIONS),
-        listOf(SettingsTab.PRESETS, SettingsTab.LANGUAGE, SettingsTab.ABOUT),
+        listOf(SettingsTab.LANGUAGE, SettingsTab.PRESETS, SettingsTab.ABOUT),
     )
     groups.forEachIndexed { gi, group ->
         item(key = "group-$gi") {
