@@ -301,7 +301,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
             if (info.targetCellWidth > 0) w = info.targetCellWidth
             if (info.targetCellHeight > 0) h = info.targetCellHeight
         }
-        vm.layout.addWidget(WidgetType.ANDROID, w.coerceIn(1, prefs.homeColumns), h.coerceIn(1, 4), appWidgetId = id)
+        if (!vm.layout.addWidget(WidgetType.ANDROID, w.coerceIn(1, prefs.homeColumns), h.coerceIn(1, 4), appWidgetId = id, cols = prefs.homeColumns)) {
+            runCatching { vm.widgetHost.deleteAppWidgetId(id) }
+            android.widget.Toast.makeText(context, tr("No room for this widget on the first page"), android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     fun configureOrAdd(id: Int, info: AppWidgetProviderInfo) {
         val act = activity as? MainActivity
@@ -926,7 +929,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Unit>) {
                 vm = vm,
                 onPickBuiltin = { type ->
                     val (w, h) = type.sizes.first()
-                    vm.layout.addWidget(type, w, h)
+                    if (!vm.layout.addWidget(type, w, h, cols = prefs.homeColumns)) {
+                        android.widget.Toast.makeText(context, tr("No room for this widget on the first page"), android.widget.Toast.LENGTH_SHORT).show()
+                        return@WidgetPicker
+                    }
                     pickerOpen = false
                     settingsOpen = false
                     val added = vm.layout.items.lastOrNull()

@@ -110,6 +110,7 @@ object I18n {
         "Copy" to "Salin",
         "Copy command" to "Salin perintah",
         "Couldn't load the weather" to "Cuaca tidak bisa dimuat",
+        "No room for this widget on the first page" to "Tidak ada tempat untuk widget ini di halaman pertama",
         "Couldn't lock just now, try again" to "Layar tidak bisa dikunci, coba lagi",
         "Couldn't open that picture" to "Gambar itu tidak bisa dibuka",
         "Couldn't search right now. Check your connection." to "Pencarian sedang tidak bisa dipakai. Cek koneksi kamu.",

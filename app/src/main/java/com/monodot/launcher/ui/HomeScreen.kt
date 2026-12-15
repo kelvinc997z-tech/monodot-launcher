@@ -343,6 +343,9 @@ fun HomeScreen(
         }
         val placedNow by rememberUpdatedState(placed)
         /** Whether home still fits on the screen at full size with item [id] at [row] and [h] rows tall (null: a new 1x1 app). */
+        /** With pages, a widget stays on the first page; one already on a later page may only move within it. */
+        fun pageAllows(m: Placed, row: Int): Boolean =
+            !paged || m.item.widget == null || row / fitRows == 0 || row / fitRows == m.row / fitRows
         fun fitsWith(id: Long?, row: Int, h: Int, search: Boolean): Boolean {
             if (paged) return true
             val rest = placedNow.filter { it.item.id != id }.map { Triple(it.row, it.h, it.item.widget == WidgetType.SEARCH) }
@@ -477,6 +480,13 @@ fun HomeScreen(
         var settlingId by remember { mutableStateOf<Long?>(null) }
         LaunchedEffect(movingId, moving == null) { if (movingId != null && moving == null) onMovingChange(null) }
         val exitMove by rememberUpdatedState { onMovingChange(null) }
+        // A widget added from the list lands on the first page: show that page, wherever home was.
+        LaunchedEffect(movingId) {
+            val m = placedNow.firstOrNull { it.item.id == movingId } ?: return@LaunchedEffect
+            if (!paged) return@LaunchedEffect
+            val target = (m.row / fitRows) * pageWpx
+            if (kotlin.math.abs(scroll.value - target) > 1f) { scroll.snapTo(target); scroll0 = target }
+        }
 
         fun beginMove(id: Long, lift: Boolean) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.stop(); drag.snapTo(Offset.Zero); grow.snapTo(Offset.Zero) }
@@ -553,7 +563,7 @@ fun HomeScreen(
                     val (tc, tr) = targetCell(cur)
                     if (paged) {
                         // Keep it where it is on screen while its cell and the page position change under it.
-                        val moved = vm.layout.moveTo(cur.item.id, tc, tr, cols)
+                        val moved = pageAllows(cur, tr) && vm.layout.moveTo(cur.item.id, tc, tr, cols)
                         val shift = if (moved) basePx(cur.col, cur.row) - basePx(tc, tr) else Offset.Zero
                         drag.snapTo(drag.value + shift + Offset(scroll.value - scroll0, 0f))
                         scroll0 = scroll.value
@@ -729,7 +739,7 @@ fun HomeScreen(
                         if (dragging || resizing) {
                             val (tc, tr) = if (dragging) (dropCell ?: (m.col to m.row)) else m.col to m.row
                             val (tw, th) = if (resizing) (dropSize ?: (m.w to m.h)) else m.w to m.h
-                            val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) &&
+                            val ok = vm.layout.canPlace(m.item.id, tc, tr, tw, th, cols) && pageAllows(m, tr) &&
                                 fitsWith(m.item.id, tr, th, m.item.widget == WidgetType.SEARCH)
                             val merge = dragging && m.item.isApp &&
                                 vm.layout.occupantAt(tc, tr, cols, m.item.id)?.let { it.isApp || it.isFolder } == true

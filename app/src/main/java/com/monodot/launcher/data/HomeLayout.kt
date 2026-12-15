@@ -168,8 +168,26 @@ class HomeLayout(private val prefs: Prefs) {
         save(list)
     }
 
-    fun addWidget(type: WidgetType, w: Int, h: Int, appWidgetId: Int = -1, options: Map<String, String> = emptyMap()) {
+    /**
+     * Adds a widget. With pages (Home screen only), widgets live on the first page only, so it goes in a free spot
+     * there, and nothing is added when the first page has no room. Returns whether it was added.
+     */
+    fun addWidget(type: WidgetType, w: Int, h: Int, appWidgetId: Int = -1, options: Map<String, String> = emptyMap(), cols: Int = 4): Boolean {
+        val pr = pageRows
+        if (pr > 0) {
+            val ww = w.coerceIn(1, cols)
+            val hh = h.coerceAtMost(pr)
+            val cells = cellsOf(items, cols, -1L)
+            for (r in 0..pr - hh) for (c in 0..cols - ww) {
+                if (fits(cells, c, r, ww, hh, cols)) {
+                    save(items + HomeItem(nextId(), widget = type, w = ww, h = hh, col = c, row = r, appWidgetId = appWidgetId, options = options))
+                    return true
+                }
+            }
+            return false
+        }
         save(items + HomeItem(nextId(), widget = type, w = w, h = h, appWidgetId = appWidgetId, options = options))
+        return true
     }
 
     fun remove(id: Long) = save(items.filterNot { it.id == id })
