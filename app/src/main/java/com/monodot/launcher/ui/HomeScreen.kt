@@ -98,6 +98,7 @@ import com.monodot.launcher.data.WidgetType
 import com.monodot.launcher.system.startSafely
 import com.monodot.launcher.ui.widgets.BuiltinWidget
 import com.monodot.launcher.ui.widgets.WidgetFrame
+import com.monodot.launcher.ui.widgets.widgetShape
 import com.monodot.launcher.widgets.MonoWidgetView
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -301,10 +302,16 @@ fun HomeScreen(
         val cell = if (!paged && spanCells > 0f) minOf(fullCell, roomMax / spanCells) else fullCell
         val homeRows = fitRows
         val contentH = cell * spanCells
+        // Room left over when home is shorter than the screen is shared out as a little more space between the
+        // rows, so the first row starts just under the status bar and the last ends just above the navigation bar.
+        // Icons and widgets keep their size; only the space between them grows, and never by much.
+        val spanRows = usedRows - firstUsed
+        val spread = if (paged || spanRows < 2 || contentH >= roomH) 0.dp
+            else minOf((roomH - contentH) / (spanRows - 1), cell * 0.12f)
         val gridY = when {
             paged || usedRows == 0 -> 0.dp
             // Fits: the last row ends right above the navigation bar.
-            contentH <= roomH -> roomH - cell * rowsCells(0, usedRows)
+            contentH <= roomH -> roomH - cell * rowsCells(0, usedRows) - spread * (usedRows - 1)
             // Taller: the first row stays just under the status bar and the bottom uses the margin.
             else -> -(cell * rowsCells(0, firstUsed))
         }
@@ -314,14 +321,15 @@ fun HomeScreen(
         val hPad = (maxWidth - cell * cols) / 2
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
+        val spreadPx = with(density) { spread.toPx() }
         LaunchedEffect(items, cols, fitRows, paged) {
             vm.layout.pageRows = if (paged) fitRows else 0
             vm.layout.ensurePlaced(cols, if (paged) fitRows else homeRows)
         }
         // One spare row under the last one, so something can be dropped below it.
         val gridRows = if (paged) fitRows else max(homeRows, usedRows + 1)
-        fun rowTopPx(r: Int): Float = rowsCells(0, r) * cellPx
-        fun rowHPx(r: Int): Float = (if (r in compactRows) searchRow else 1f) * cellPx
+        fun rowTopPx(r: Int): Float = rowsCells(0, r) * cellPx + r * spreadPx
+        fun rowHPx(r: Int): Float = (if (r in compactRows) searchRow else 1f) * cellPx + spreadPx
         fun rowAt(y: Float): Int {
             if (y < 0f) return 0
             var t = 0f
@@ -626,7 +634,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.Top,
             ) {
                 Box(
-                    Modifier.offset { IntOffset(0, gridYAnim.roundToPx()) }.wrapContentHeight(Alignment.Top, unbounded = true).padding(horizontal = hPad).fillMaxWidth().height(cell * rowsCells(0, gridRows))
+                    Modifier.offset { IntOffset(0, gridYAnim.roundToPx()) }.wrapContentHeight(Alignment.Top, unbounded = true).padding(horizontal = hPad).fillMaxWidth().height(cell * rowsCells(0, gridRows) + spread * gridRows)
                         .onPlaced { gridCoords[0] = it },
                 ) {
                     // Faint dots at the grid corners while moving, so the cells are easy to see.
@@ -644,15 +652,22 @@ fun HomeScreen(
                             val shown = if (isMoving && resizing) {
                                 val (tw, th) = dropSize ?: (pl.w to pl.h); pl.copy(w = tw, h = th)
                             } else pl
+                            // A round widget stays round: it keeps its square and sits in the middle of its rows.
+                            val round = shown.h > 1 && widgetShape(shown.item, shown.w, shown.h) == CircleShape
                             PlacedItem(
                                 pl = shown,
                                 cell = cell,
                                 rows = gridRows,
                                 enter = { enter.value },
                                 translate = if (isMoving || pl.item.id == settlingId) ({ drag.value }) else ({ Offset.Zero }),
-                                height = if (!paged && pl.row in compactRows && pl.h == 1) cell * searchRow else null,
+                                height = when {
+                                    paged -> null
+                                    pl.row in compactRows && shown.h == 1 -> cell * searchRow
+                                    round -> cell * shown.h
+                                    else -> cell * shown.h + spread * (shown.h - 1)
+                                },
                                 origin = when {
-                                    !paged -> ({ IntOffset((pl.col * cellPx).roundToInt(), rowTopPx(pl.row).roundToInt()) })
+                                    !paged -> ({ IntOffset((pl.col * cellPx).roundToInt(), (rowTopPx(pl.row) + if (round) spreadPx * (shown.h - 1) / 2f else 0f).roundToInt()) })
                                     isMoving || pl.item.id == settlingId -> ({
                                         val b = basePx(pl.col, pl.row)
                                         IntOffset((b.x - scroll0).roundToInt(), b.y.roundToInt())
@@ -723,7 +738,7 @@ fun HomeScreen(
                             ) else Box(
                                 Modifier
                                     .offset { cellOffset(tc, tr) }
-                                    .size(cell * tw, cell * th)
+                                    .size(cell * tw, cell * th + spread * (th - 1))
                                     .padding(3.dp)
                                     .clip(shape)
                                     .background(if (ok) p.fg.copy(alpha = 0.10f) else p.accent.copy(alpha = 0.18f))
