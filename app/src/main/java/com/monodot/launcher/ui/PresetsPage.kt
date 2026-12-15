@@ -80,7 +80,14 @@ private fun PresetsPage(vm: LauncherViewModel) {
             color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
         )
         ActionRow("Save current setup", "Keep it here under a name") { if (!busy) naming = true }
-        ActionRow("Export to a file", "For a backup, or another phone") {
+        ActionRow("Export to a file", if (android.os.Build.VERSION.SDK_INT >= 29) "Saved in Documents/Monodot, for a backup or another phone" else "For a backup, or another phone") {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { Presets.exportToFolder(context) }
+                    toast(if (ok) "Preset exported to Documents/Monodot" else "Couldn't export the preset")
+                }
+                return@ActionRow
+            }
             exporter.launch("monodot-preset-${java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(Date())}.json")
         }
         ActionRow("Import from a file", "Load a preset you exported") { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }
@@ -113,10 +120,10 @@ private fun PresetsPage(vm: LauncherViewModel) {
                     naming = false
                     busy = true
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) { Presets.save(context, name) }
+                        val (ok, copied) = withContext(Dispatchers.IO) { Presets.save(context, name) }
                         busy = false
                         version++
-                        toast(if (ok) "Preset saved" else "Couldn't save the preset")
+                        toast(if (!ok) "Couldn't save the preset" else if (copied) "Preset saved, with a copy in Documents/Monodot" else "Preset saved")
                     }
                 }) { Text("Save", color = p.fg) }
             },

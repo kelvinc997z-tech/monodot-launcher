@@ -56,11 +56,38 @@ object Presets {
             .put("files", files)
     }
 
-    fun save(context: Context, name: String): Boolean = runCatching {
+    /** Folder in the phone's storage where saved presets also go, so they're easy to find and copy. */
+    const val FOLDER = "Documents/Monodot"
+
+    /** Saves the setup inside Monodot, and a copy in [FOLDER]. Returns (saved, copied to the folder). */
+    fun save(context: Context, name: String): Pair<Boolean, Boolean> {
         val clean = name.trim().ifBlank { "Preset" }
-        val f = File(dir(context), "p-${System.currentTimeMillis()}.json")
-        f.writeText(build(context, clean).toString())
-        true
+        val text = runCatching { build(context, clean).toString() }.getOrNull() ?: return false to false
+        val ok = runCatching { File(dir(context), "p-${System.currentTimeMillis()}.json").writeText(text); true }.getOrDefault(false)
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+        val fileName = "${clean.replace(Regex("[^A-Za-z0-9 _.-]"), "_").take(40).trim()} $stamp.json"
+        return ok to toFolder(context, fileName, text)
+    }
+
+    /** Writes a file into [FOLDER] (Android 10 and newer, which needs no storage permission for it). */
+    private fun toFolder(context: Context, fileName: String, text: String): Boolean = runCatching {
+        if (android.os.Build.VERSION.SDK_INT < 29) return false
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOCUMENTS + "/Monodot")
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Files.getContentUri("external"), values) ?: return false
+        val wrote = resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()); true } ?: false
+        if (!wrote) resolver.delete(uri, null, null)
+        wrote
+    }.getOrDefault(false)
+
+    /** Saves straight into [FOLDER] under a dated name. */
+    fun exportToFolder(context: Context): Boolean = runCatching {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+        toFolder(context, "monodot-preset-$stamp.json", build(context, "Exported").toString())
     }.getOrDefault(false)
 
     fun list(context: Context): List<Saved> = dir(context).listFiles().orEmpty()
