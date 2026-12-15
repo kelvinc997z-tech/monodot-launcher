@@ -251,7 +251,7 @@ fun SettingsScreen(
                         if (prefs.homeOnly) item { SwitchRow("Hide page dots", !prefs.pageDots, "The small dots at the bottom that show which page you're on") { prefs.pageDots = !it } }
                         if (!prefs.homeOnly) item { ChoiceRow("Layout", DrawerLayout.entries.map { it to it.label }, prefs.drawerLayout) { prefs.drawerLayout = it } }
                         item { ChoiceRow("App name colour", BarIcons.entries.map { it to it.label }, prefs.drawerText) { prefs.drawerText = it } }
-                        if (prefs.homeOnly) item { SwitchRow("App names", prefs.pagedLabels, "Shows names from page 2 onward") { prefs.pagedLabels = it } }
+                        if (prefs.homeOnly) item { SwitchRow("Show app names", prefs.pagedLabels, "For page 2 onward") { prefs.pagedLabels = it } }
             if (!prefs.homeOnly) item {
                 SliderRow("Transparency", 1f - prefs.menuOpacity, 0f..1f, valueText = "${((1f - prefs.menuOpacity) * 100).roundToInt()}%") {
                     prefs.menuOpacity = 1f - it
