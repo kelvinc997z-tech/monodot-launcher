@@ -269,19 +269,23 @@ fun HomeScreen(
         // When the home holds more rows than fit (say a search bar under the dock), everything shrinks a little
         // so it all stays between the status bar and the navigation bar. Positions never change, so taking the
         // extra row away brings the layout back exactly as it was.
-        val cell = if (!paged && usedRows > fitRows) minOf(fullCell, roomH / usedRows) else fullCell
+        // Without pages, a spare strip at the bottom that is most of a row becomes one more row, so it can hold
+        // apps or a search bar instead of staying empty. Every cell shrinks a little to make the room.
+        val spare = roomH / fullCell - fitRows
+        val homeRows = if (spare > 0.35f) fitRows + 1 else fitRows
+        val cell = if (!paged) minOf(fullCell, roomH / max(homeRows, usedRows)) else fullCell
         val hPad = (maxWidth - cell * cols) / 2
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
         LaunchedEffect(items, cols, fitRows, paged) {
             vm.layout.pageRows = if (paged) fitRows else 0
-            vm.layout.ensurePlaced(cols, fitRows)
+            vm.layout.ensurePlaced(cols, if (paged) fitRows else homeRows)
         }
         val placed = remember(items, cols, appsByKey) {
             items.filter { it.isPlaced && (!it.isApp || appsByKey.containsKey(it.appKey)) }
                 .map { Placed(it, it.col.coerceIn(0, cols - 1), it.row, it.w.coerceIn(1, cols - it.col.coerceIn(0, cols - 1)), it.h) }
         }
-        val gridRows = if (paged) fitRows else max(fitRows, usedRows)
+        val gridRows = if (paged) fitRows else max(homeRows, usedRows)
         val placedNow by rememberUpdatedState(placed)
         val gridRowsNow by rememberUpdatedState(gridRows)
 
@@ -548,8 +552,8 @@ fun HomeScreen(
                     .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                     .padding(top = 6.dp, bottom = 10.dp),
-                // The grid sits at the bottom, as before; any spare room stays above it.
-                verticalArrangement = Arrangement.Bottom,
+                // The first row sits right under the status bar, and the grid reaches down to the navigation bar.
+                verticalArrangement = Arrangement.Top,
             ) {
                 Box(
                     Modifier.padding(horizontal = hPad).fillMaxWidth().height(cell * gridRows)
