@@ -125,7 +125,7 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
                     SwitchRow("Fahrenheit", vm.prefs.weatherFahrenheit) { vm.prefs.weatherFahrenheit = it }
                     Text("Weather comes from Open-Meteo for the place you pick.", color = p.fg3, fontSize = 12.sp)
                 }
-                WidgetType.PROGRESS -> ChoiceRow("Show progress of", PROGRESS_MODES, live.opt("mode", "day")) { set("mode", it) }
+                WidgetType.PROGRESS -> ChoiceRow("Show progress of", listOf("tap" to "Tap to change") + PROGRESS_MODES, live.opt("pick", "tap")) { set("pick", it) }
                 WidgetType.WORLD_CLOCK -> ChoiceRow("City", WORLD_CITIES.map { it.second to it.first }, live.opt("tz", "Europe/London")) { set("tz", it) }
                 WidgetType.SHORTCUT -> ChoiceRow("Opens", SHORTCUT_PANELS, live.opt("panel", "wifi")) { set("panel", it) }
                 WidgetType.PIXEL -> {

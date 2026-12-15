@@ -321,11 +321,17 @@ private fun BuiltinWidgetBody(
             }
         }
         WidgetType.PROGRESS -> {
-            val mode = item.opt("mode", "day")
+            // "Tap to change" cycles day, week, month and year; any other choice stays fixed.
+            val pick = item.opt("pick", "tap")
+            val mode = if (pick == "tap") item.opt("mode", "day") else pick
             WidgetFrame(item, w, h, cards, {
-                val i = PROGRESS_MODES.indexOfFirst { it.first == mode }
-                vm.layout.setOption(item.id, "mode", PROGRESS_MODES[(i + 1) % PROGRESS_MODES.size].first)
-            }, onLongPress, modifier) { ProgressWidget(mode, w, h) }
+                if (pick == "tap") {
+                    val i = PROGRESS_MODES.indexOfFirst { it.first == mode }
+                    vm.layout.setOption(item.id, "mode", PROGRESS_MODES[(i + 1) % PROGRESS_MODES.size].first)
+                }
+            }, onLongPress, modifier) {
+                androidx.compose.animation.Crossfade(mode, animationSpec = tween(280), label = "progressMode") { m -> ProgressWidget(m, w, h) }
+            }
         }
         WidgetType.WORLD_CLOCK -> WidgetFrame(item, w, h, cards, { context.startSafely(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }, onLongPress, modifier) {
             WorldClock(item.opt("tz", "Europe/London"), w, is24(vm, context))

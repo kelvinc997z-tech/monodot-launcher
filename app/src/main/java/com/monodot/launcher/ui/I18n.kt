@@ -233,6 +233,7 @@ object I18n {
         "Back to its page" to "Kembalikan ke halaman semula",
         "Hide app" to "Sembunyikan aplikasi",
         "Ring" to "Cincin",
+        "Tap to change" to "Ketuk untuk ganti",
         "Bar" to "Batang",
         "Show label" to "Tampilkan label",
         "Show % sign" to "Tampilkan tanda %",
