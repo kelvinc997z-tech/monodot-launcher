@@ -441,10 +441,17 @@ class HomeLayout(private val prefs: Prefs) {
      * stay put and are stepped over. Null when nothing needs to move or the page has no room.
      */
     fun reflowPlan(id: Long, tc: Int, tr: Int, cols: Int): Map<Long, Pair<Int, Int>>? {
-        val pr = pageRows
-        if (pr <= 0) return null
         val me = items.firstOrNull { it.id == id } ?: return null
         if (me.w != 1 || me.h != 1) return null
+        return makeWay(id, tc, tr, cols)
+    }
+
+    /** The same as [reflowPlan], for an app that isn't on home yet, such as one carried out of a folder. */
+    fun insertPlan(tc: Int, tr: Int, cols: Int): Map<Long, Pair<Int, Int>>? = makeWay(-1L, tc, tr, cols)
+
+    private fun makeWay(id: Long, tc: Int, tr: Int, cols: Int): Map<Long, Pair<Int, Int>>? {
+        val pr = pageRows
+        if (pr <= 0) return null
         val page = tr / pr
         val small = { it: HomeItem -> it.isPlaced && it.id != id && it.w == 1 && it.h == 1 }
         val blocked = cellsOf(items.filter { it.id != id && !small(it) }, cols, -1L)

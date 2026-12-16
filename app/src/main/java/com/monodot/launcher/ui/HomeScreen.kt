@@ -559,16 +559,29 @@ fun HomeScreen(
         // A carried app held still over the middle of another app or a folder for a moment makes a folder.
         var carryMergeReady by remember { mutableStateOf(false) }
         val carryCentered by remember(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) { derivedStateOf { appDrag?.let { it.app != null && centeredUnderNow.value(it.aim) } ?: false } }
+        // Carried apps behave like an app moved on home: the ones in the way slide aside after a short pause,
+        // and held still on the middle of another app or folder it offers a folder instead.
+        var carryShifting by remember { mutableStateOf(false) }
         LaunchedEffect(carryCell, carryCentered, appDrag?.active) {
             carryMergeReady = false
-            val d = appDrag ?: return@LaunchedEffect
-            if (d.active != true || d.app == null || !paged || !carryCentered) return@LaunchedEffect
+            val d = appDrag
+            if (d == null || d.active != true || d.app == null || !paged) {
+                if (carryShifting) { reflow = emptyMap(); carryShifting = false }
+                return@LaunchedEffect
+            }
             val (c, r) = carryCell ?: return@LaunchedEffect
-            val occ = vm.layout.occupantAt(c, r, cols) ?: return@LaunchedEffect
-            if (occ.id == d.fromFolder || !(occ.isFolder || (occ.isApp && occ.appKey != d.app?.key))) return@LaunchedEffect
-            delay(380)
-            carryMergeReady = true
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            val occ = vm.layout.occupantAt(c, r, cols)
+            val canFold = occ != null && occ.id != d.fromFolder && (occ.isFolder || (occ.isApp && occ.appKey != d.app?.key))
+            if (carryCentered && canFold) {
+                reflow = emptyMap()
+                delay(380)
+                carryMergeReady = true
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                return@LaunchedEffect
+            }
+            delay(if (canFold) 340L else 110L)
+            reflow = if (occ != null && occ.w == 1 && occ.h == 1) vm.layout.insertPlan(c, r, cols) ?: emptyMap() else emptyMap()
+            carryShifting = true
         }
         LaunchedEffect(dragging, folderCarry) {
             trashArmed = false

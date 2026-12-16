@@ -877,7 +877,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Boolean>) {
             val iconDp = (56 * prefs.iconScale).dp
             val half = with(androidx.compose.ui.platform.LocalDensity.current) { iconDp.toPx() / 2f }
             val lift = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
-            SideEffect { appDrag.liftPx = half * 1.4f }
+            SideEffect { appDrag.liftPx = 0f }
             val settle = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
             LaunchedEffect(carried) { lift.animateTo(1f, androidx.compose.animation.core.spring(0.7f, androidx.compose.animation.core.Spring.StiffnessMediumLow)) }
             val landing = appDrag.settling == carried && appDrag.app == null
@@ -893,7 +893,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Boolean>) {
                     val l = lift.value
                     val k = settle.value
                     val from = if (appDrag.app != null) appDrag.pos else appDrag.settleFrom
-                    val held = androidx.compose.ui.geometry.Offset(from.x, from.y - half * 1.4f * l)
+                    val held = from
                     val spot = if (landing) IconSpots.map[carried.key]?.takeIf { it.isAttached }?.boundsInWindow() else null
                     val heldScale = 1f + 0.12f * l
                     val center = if (spot != null) androidx.compose.ui.geometry.lerp(held, spot.center, k) else held
