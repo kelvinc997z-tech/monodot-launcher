@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
@@ -495,7 +496,17 @@ fun HomeScreen(
         // late), and a carried app must aim at the grid as it is drawn now, not as it was first measured.
         val cellUnderNow = rememberUpdatedState<(Offset) -> Pair<Int, Int>?> { cellUnder(it) }
         val centeredUnderNow = rememberUpdatedState<(Offset) -> Boolean> { centeredUnder(it) }
+        // Kept across moves (not keyed on the item), so a hold can pick an item up mid-touch without losing the gesture.
+        val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+        // An item that was just dropped and is still gliding into its new cell.
+        var settlingId by remember { mutableStateOf<Long?>(null) }
         val carried = appDrag?.app
+        // A carried app is held like an app moved on home: the finger on its icon, its name under it.
+        fun carryGrab() = Offset(cellPx / 2f, cellPx * 0.38f)
+        if (appDrag != null) {
+            SideEffect { appDrag.liftPx = if (appDrag.fromFolder != null) -(cellPx * 0.12f) else 0f }
+            DisposableEffect(appDrag) { appDrag.homeDraws = true; onDispose { appDrag.homeDraws = false } }
+        }
         val carryCell by remember(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) {
             derivedStateOf {
                 val d = appDrag
@@ -546,7 +557,9 @@ fun HomeScreen(
         LaunchedEffect(pageInView, paged) { vm.layout.currentPage = if (paged) pageInView else -1 }
         val movingIsWidget = placed.firstOrNull { it.item.id == movingId }?.item?.widget != null
         // On the home page the left half sends it back to the other pages, and the right half hides the app.
-        val split = dragging && movingId != null && !movingIsWidget && paged
+        // An app carried out of a folder gets the same bar on other pages: To home on the left, Remove on the right.
+        val split = (dragging && movingId != null && !movingIsWidget && paged) ||
+            (paged && !onHomePage && appDrag?.active == true && appDrag.fromFolder != null)
         val splitNow by rememberUpdatedState(split)
         fun inTrash(pos: Offset) = pos.y < trashBottomPx &&
             (if (splitNow) pos.x >= pageWpx * 0.5f && pos.x < pageWpx * 0.94f else pos.x > trashSidePx && pos.x < pageWpx - trashSidePx)
@@ -602,13 +615,14 @@ fun HomeScreen(
                 } else { since = 0L; trashArmed = false }
             }
         }
-        LaunchedEffect(dragging) {
+        LaunchedEffect(dragging, folderCarry) {
             homeHot = false
-            if (!dragging) { trashWait = false; return@LaunchedEffect }
+            if (!(dragging || folderCarry)) { trashWait = false; return@LaunchedEffect }
             var since = 0L
             while (true) {
                 delay(40)
-                if (inHomeZone(finger.value)) {
+                val pos = if (folderCarry) appDrag?.aim ?: continue else finger.value
+                if (inHomeZone(pos)) {
                     homeHot = true
                     val now = SystemClock.uptimeMillis()
                     if (since == 0L) since = now
@@ -644,6 +658,11 @@ fun HomeScreen(
                 when {
                     // Let go over the trash: out of the folder, and not onto home.
                     folder != null && trashArmed && inTrash(at) -> vm.layout.removeFromFolder(folder, app.key)
+                    // Let go over To home: out of the folder and onto the home page, like the menu's Move to home.
+                    folder != null && homeHot && inHomeZone(at) -> {
+                        if (!vm.layout.takeOutToPage(folder, app.key, cols, prefs.homePage))
+                            android.widget.Toast.makeText(context, tr("No room on the home page"), android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     // Let go back on its own folder: nothing changes.
                     folder != null && occ?.id == folder -> {}
                     // With pages it works like moving an app: held on the middle of an app or folder it joins it,
@@ -654,13 +673,26 @@ fun HomeScreen(
                         if (folder != null) vm.layout.removeFromFolder(folder, app.key)
                         if (merge) vm.layout.mergeInto(app.key, vm.layout.items.firstOrNull { it.id == target!!.id } ?: target!!)
                         else {
-                            landed = true
                             vm.layout.placeApp(app.key, c, r, cols, (r / fitRows + 1) * fitRows, (r / fitRows) * fitRows)
                             val me = vm.layout.items.firstOrNull { it.appKey == app.key && it.isPlaced }
                             val under = vm.layout.occupantAt(c, r, cols, me?.id ?: -1L)
                             if (me != null && under != null && under.w == 1 && under.h == 1 && (under.isApp || under.isFolder)) {
                                 vm.layout.reflowPlan(me.id, c, r, cols)?.let { vm.layout.placeAll(it + (me.id to (c to r))) }
                             }
+                            // It settles from under your finger into its cell, the same way a moved app does.
+                            val now = vm.layout.items.firstOrNull { it.appKey == app.key && it.isPlaced }
+                            val g = gridCoords[0]?.takeIf { it.isAttached }
+                            if (now != null && g != null) {
+                                val from = g.windowToLocal(appDrag.pos) - carryGrab()
+                                scroll0 = scroll.value
+                                val b = basePx(now.col, now.row)
+                                settlingId = now.id
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    drag.snapTo(from - Offset(b.x - scroll0, b.y) - zoomFix())
+                                    drag.animateTo(Offset.Zero, spring(0.8f, Spring.StiffnessMediumLow))
+                                    if (settlingId == now.id) settlingId = null
+                                }
+                            } else landed = true
                         }
                     }
                     else -> {
@@ -716,12 +748,8 @@ fun HomeScreen(
 
         // ---- moving state ----
         val moving = placed.firstOrNull { it.item.id == movingId }
-        // Kept across moves (not keyed on the item), so a hold can pick an item up mid-touch without losing the gesture.
-        val drag = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
         val grow = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
         var resizing by remember { mutableStateOf(false) }
-        // An item that was just dropped and is still gliding into its new cell.
-        var settlingId by remember { mutableStateOf<Long?>(null) }
         // An item let go over the trash shrinks away before it leaves home.
         val vanish = remember { Animatable(1f) }
         var vanishingId by remember { mutableStateOf<Long?>(null) }
@@ -1073,7 +1101,7 @@ fun HomeScreen(
                                 glide = !isMoving && pl.item.id != settlingId,
                                 doomed = (isMoving && overTrash) || pl.item.id == vanishingId,
                                 fade = if (pl.item.id == vanishingId) ({ vanish.value }) else ({ 1f }),
-                                pop = homeSettled && appDrag?.settling?.key != pl.item.appKey,
+                                pop = homeSettled && appDrag?.settling?.key != pl.item.appKey && pl.item.id != settlingId,
                                 hidden = { pl.item.appKey != null && appDrag?.settling?.key == pl.item.appKey },
                                 locked = movingId != null && !isMoving,
                                 onUnlockTap = { exitMove() },
@@ -1102,18 +1130,66 @@ fun HomeScreen(
                         }
                     }
 
-                    // Where the app from the drawer will land.
-                    if (carried != null) carryCell?.let { (tc, tr) ->
+                    // A carried app (from the drawer or out of a folder) looks just like an app moved on home:
+                    // a landing spot that slides from cell to cell, and the app with its name in a frame under your finger.
+                    if (carried != null) {
                         val shape = RoundedCornerShape(24.dp)
+                        carryCell?.let { (tc, tr) ->
+                            val ghostAt by animateOffsetAsState(basePx(tc, tr), spring(0.85f, Spring.StiffnessMedium), label = "carryGhost")
+                            val ghostOffset: Density.() -> IntOffset = { IntOffset((ghostAt.x - (if (paged) scroll.value else 0f)).roundToInt(), ghostAt.y.roundToInt()) }
+                            if (carryMergeReady) Box(
+                                Modifier
+                                    .offset(ghostOffset)
+                                    .size(cell)
+                                    .padding(1.dp)
+                                    .clip(shape)
+                                    .background(p.fg.copy(alpha = 0.22f))
+                                    .border(2.5.dp, p.fg, shape),
+                            ) else Box(
+                                Modifier
+                                    .offset(ghostOffset)
+                                    .size(cell)
+                                    .padding(3.dp)
+                                    .clip(shape)
+                                    .background(p.fg.copy(alpha = 0.10f))
+                                    .border(1.5.dp, p.fg2, shape),
+                            )
+                        }
+                        if (appDrag?.fromFolder != null) {
+                        val held: () -> IntOffset = {
+                            val g = gridCoords[0]?.takeIf { it.isAttached }
+                            val l = if (g != null && appDrag != null) g.windowToLocal(appDrag.pos) - carryGrab() else Offset(-10000f, -10000f)
+                            IntOffset(l.x.roundToInt(), l.y.roundToInt())
+                        }
+                        val carriedItem = remember(carried.key) { HomeItem(id = Long.MIN_VALUE + 7, appKey = carried.key, col = 0, row = 0) }
+                        PlacedItem(
+                            pl = Placed(carriedItem, 0, 0, 1, 1),
+                            cell = cell,
+                            rows = gridRows,
+                            enter = { 1f },
+                            translate = { Offset.Zero },
+                            height = cell,
+                            origin = held,
+                            lifted = true,
+                            locked = false,
+                            onUnlockTap = {},
+                            vm = vm,
+                            onOpenSearch = {},
+                            onEditWidget = {},
+                            onMove = {},
+                            onHoldStart = {},
+                            onHoldDrag = {},
+                            onHoldMenu = {},
+                            onHoldEnd = { _, _ -> },
+                        )
                         Box(
                             Modifier
-                                .offset { cellOffset(tc, tr) }
+                                .offset { held() }
                                 .size(cell)
-                                .padding(3.dp)
-                                .clip(shape)
-                                .background(p.fg.copy(alpha = if (carryMergeReady) 0.22f else 0.10f))
-                                .border(if (carryMergeReady) 2.5.dp else 1.5.dp, if (carryMergeReady) p.fg else p.fg2, shape),
+                                .padding(2.dp)
+                                .border(2.dp, p.accent, shape),
                         )
+                        }
                     }
 
                     if (moving != null) {

@@ -44,6 +44,8 @@ object Fonts {
 
     /** Monodot's own dot-matrix font, built from the same glyphs as the dot text (tools/make_dot_font.py). */
     private val dotFamily = FontFamily(androidx.compose.ui.text.font.Font(com.monodot.launcher.R.font.monodot_dot))
+    /** The dot font itself, for screens that always use it. */
+    val dot: FontFamily get() = dotFamily
 
     fun hasCustom(context: Context, slot: String) = file(context, slot).exists()
 

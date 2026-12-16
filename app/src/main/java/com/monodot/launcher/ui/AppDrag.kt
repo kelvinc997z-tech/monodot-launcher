@@ -28,6 +28,8 @@ class AppDragState {
         private set
     /** How far above the finger the carried icon is drawn, so where it lands matches what you see. */
     var liftPx = 0f
+    /** True while the home screen draws the carried app itself, so the launcher doesn't draw a second one. */
+    var homeDraws by mutableStateOf(false)
     /** The middle of the carried icon as drawn: what aims at a cell, a folder or another app. */
     val aim: Offset get() = Offset(pos.x, pos.y - liftPx)
 

@@ -90,6 +90,14 @@ private const val STEPS = 4
  */
 @Composable
 fun SetupGuide(vm: LauncherViewModel, isDefault: Boolean, onSetDefault: () -> Unit, onFinish: () -> Unit) {
+    // The whole first-run guide is written in Monodot's own dot font.
+    androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = Fonts.dot)) {
+        SetupGuideSteps(vm, isDefault, onSetDefault, onFinish)
+    }
+}
+
+@Composable
+private fun SetupGuideSteps(vm: LauncherViewModel, isDefault: Boolean, onSetDefault: () -> Unit, onFinish: () -> Unit) {
     val p = LocalPalette.current
     val prefs = vm.prefs
     val haptics = LocalHapticFeedback.current

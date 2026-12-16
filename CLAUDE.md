@@ -76,3 +76,8 @@ Never fill the drawer with a solid colour or a blend of the wallpaper's colours 
 - Every change ships as an APK they install over the last one. Verify the APK holds the new version string before you say it's ready.
 - Be honest about what you couldn't test on a device. They lose patience with guesses presented as fixes. Find the real cause first, from their screenshots and from Android's actual rules.
 - Keep replies short and plain, and lead with what changed.
+
+## Do not change without asking
+
+- **The hold menu on an app inside an open folder** (`ui/Folders.kt`): Remove from folder, then Move to home, then App info. The owner is happy with it and said not to touch it. Work on dragging apps out of folders must leave this menu, its order and what each item does exactly as they are.
+- **The first-run setup guide** (`ui/SetupGuide.kt`) is written in Monodot's own dot font (`Fonts.dot`), as the owner asked.

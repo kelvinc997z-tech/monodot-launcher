@@ -873,11 +873,10 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Boolean>) {
 
         // The app you're carrying from the drawer, under your finger.
         // It lifts from under your finger as you pull it out, and after you let go it glides into its new spot.
-        (appDrag.app ?: appDrag.settling)?.let { carried ->
+        (if (appDrag.homeDraws && appDrag.fromFolder != null) appDrag.settling else (appDrag.app ?: appDrag.settling))?.let { carried ->
             val iconDp = (56 * prefs.iconScale).dp
             val half = with(androidx.compose.ui.platform.LocalDensity.current) { iconDp.toPx() / 2f }
             val lift = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
-            SideEffect { appDrag.liftPx = 0f }
             val settle = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
             LaunchedEffect(carried) { lift.animateTo(1f, androidx.compose.animation.core.spring(0.7f, androidx.compose.animation.core.Spring.StiffnessMediumLow)) }
             val landing = appDrag.settling == carried && appDrag.app == null
