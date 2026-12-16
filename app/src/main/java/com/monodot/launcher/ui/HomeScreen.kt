@@ -640,14 +640,16 @@ fun HomeScreen(
         // The last item taken off home, for a moment, so it can be brought back.
         var undoItem by remember { mutableStateOf<HomeItem?>(null) }
         var undoUnhide by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(undoItem) { if (undoItem != null) { delay(4500); undoItem = null; undoUnhide = null } }
+        // Set when the app came out of a folder, so Undo puts it back in that folder.
+        var undoFolder by remember { mutableStateOf<Long?>(null) }
+        LaunchedEffect(undoItem) { if (undoItem != null) { delay(4500); undoItem = null; undoUnhide = null; undoFolder = null } }
         fun takeOff(id: Long, hide: Boolean = false) {
             val item = vm.layout.items.firstOrNull { it.id == id }
             val key = item?.appKey
             val newlyHidden = if (key != null && (prefs.homeOnly || hide) && key !in prefs.hiddenApps) key else null
             if (hide) vm.hideFromHome(id) else vm.takeOffHome(id)
             // An Android widget can't come back once it's gone, so only Monodot's own items get an undo.
-            if (item != null && item.appWidgetId == -1) { undoItem = item; undoUnhide = newlyHidden }
+            if (item != null && item.appWidgetId == -1) { undoItem = item; undoUnhide = newlyHidden; undoFolder = null }
         }
         if (appDrag != null) DisposableEffect(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) {
             appDrag.onDrop = { app, at ->
@@ -657,7 +659,15 @@ fun HomeScreen(
                 val occ = vm.layout.occupantAt(c, r, cols)
                 when {
                     // Let go over the trash: out of the folder, and not onto home.
-                    folder != null && trashArmed && inTrash(at) -> vm.layout.removeFromFolder(folder, app.key)
+                    // With home screen only on, an app has nowhere else to live, so it goes to Hidden apps.
+                    folder != null && trashArmed && inTrash(at) -> {
+                        vm.layout.removeFromFolder(folder, app.key)
+                        val newlyHidden = if (prefs.homeOnly && app.key !in prefs.hiddenApps) app.key else null
+                        if (prefs.homeOnly) prefs.hiddenApps = prefs.hiddenApps + app.key
+                        undoItem = HomeItem(id = -1L, appKey = app.key)
+                        undoUnhide = newlyHidden
+                        undoFolder = folder
+                    }
                     // Let go over To home: out of the folder and onto the home page, like the menu's Move to home.
                     folder != null && homeHot && inHomeZone(at) -> {
                         if (!vm.layout.takeOutToPage(folder, app.key, cols, prefs.homePage))
@@ -1414,9 +1424,13 @@ fun HomeScreen(
                     val item = undoItem
                     if (item != null) {
                         undoUnhide?.let { k -> prefs.hiddenApps = prefs.hiddenApps - k }
-                        vm.layout.putBack(item, cols)
+                        val back = undoFolder?.let { f -> vm.layout.items.firstOrNull { it.id == f } }
+                        if (undoFolder != null) {
+                            if (back != null && item.appKey != null) vm.layout.mergeInto(item.appKey, back)
+                            else vm.fillHome()
+                        } else vm.layout.putBack(item, cols)
                     }
-                    undoItem = null; undoUnhide = null
+                    undoItem = null; undoUnhide = null; undoFolder = null
                 }
             }
         }
@@ -1500,7 +1514,7 @@ fun HomeScreen(
                     ) {
                         val ink = if (hot) p.onAccent else p.fg
                         // An app shows Hide app here, the same as the Hide app in its hold menu.
-                        val hides = moving?.item?.isApp == true && (onHomePage || prefs.homeOnly)
+                        val hides = if (folderCarry) prefs.homeOnly else moving?.item?.isApp == true && (onHomePage || prefs.homeOnly)
                         if (!hides) {
                             DotSprite(TRASH_DOTS, ink, Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
