@@ -1499,7 +1499,8 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         val ink = if (hot) p.onAccent else p.fg
-                        val hides = onHomePage && moving?.item?.isApp == true
+                        // An app shows Hide app here, the same as the Hide app in its hold menu.
+                        val hides = moving?.item?.isApp == true && (onHomePage || prefs.homeOnly)
                         if (!hides) {
                             DotSprite(TRASH_DOTS, ink, Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
