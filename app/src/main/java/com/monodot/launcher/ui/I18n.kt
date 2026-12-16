@@ -187,6 +187,7 @@ object I18n {
         "Move or resize on home" to "Pindah atau ubah ukuran di layar utama",
         "Move to home" to "Pindah ke layar utama",
         "Remove from folder" to "Keluarkan dari folder",
+        "Blur needs a permission you can only allow from a computer, so it can keep the picture behind the drawer up to date. Turn on USB debugging, connect your phone, and run this once:" to "Blur butuh izin yang hanya bisa diberikan dari komputer, supaya gambar di belakang laci selalu terbaru. Aktifkan USB debugging, sambungkan ponsel ke komputer, lalu jalankan perintah ini sekali:",
         "Name" to "Nama",
         "Name colour" to "Warna nama",
         "No background" to "Tanpa latar",

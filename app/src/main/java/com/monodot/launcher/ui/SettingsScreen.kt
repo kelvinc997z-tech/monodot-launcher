@@ -279,6 +279,29 @@ fun SettingsScreen(
             if (!prefs.homeOnly) item {
                 SwitchRow("Blur", prefs.menuBlur, "Frosts the wallpaper and home screen behind the drawer") { prefs.menuBlur = it }
             }
+            if (!prefs.homeOnly && !canHideIcons) item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.card).padding(16.dp)
+                ) {
+                    Text("One-time setup needed", color = p.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Blur needs a permission you can only allow from a computer, so it can keep the picture behind the drawer up to date. " +
+                            "Turn on USB debugging, connect your phone, and run this once:",
+                        color = p.fg2, fontSize = 13.sp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        StatusIcons.ADB_COMMAND, color = p.fg, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.cardHigh).padding(12.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    PillButton("Copy command", primary = false) {
+                        clipboard.setText(AnnotatedString(StatusIcons.ADB_COMMAND))
+                        Toast.makeText(context, tr("Copied"), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             if (!prefs.homeOnly && prefs.menuBlur && Build.VERSION.SDK_INT >= 30 && !lockOn && BlurState.liveWallpaperApp(context) != null) item {
                 val ctx = context
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
