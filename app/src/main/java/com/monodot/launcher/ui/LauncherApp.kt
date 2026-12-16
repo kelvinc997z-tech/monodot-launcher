@@ -877,6 +877,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Boolean>) {
             val iconDp = (56 * prefs.iconScale).dp
             val half = with(androidx.compose.ui.platform.LocalDensity.current) { iconDp.toPx() / 2f }
             val lift = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
+            SideEffect { appDrag.liftPx = half * 1.4f }
             val settle = remember(carried) { androidx.compose.animation.core.Animatable(0f) }
             LaunchedEffect(carried) { lift.animateTo(1f, androidx.compose.animation.core.spring(0.7f, androidx.compose.animation.core.Spring.StiffnessMediumLow)) }
             val landing = appDrag.settling == carried && appDrag.app == null

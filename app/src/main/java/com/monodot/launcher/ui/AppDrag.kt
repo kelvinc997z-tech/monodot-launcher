@@ -26,6 +26,10 @@ class AppDragState {
     /** Where the finger is, in window pixels. */
     var pos by mutableStateOf(Offset.Zero)
         private set
+    /** How far above the finger the carried icon is drawn, so where it lands matches what you see. */
+    var liftPx = 0f
+    /** The middle of the carried icon as drawn: what aims at a cell, a folder or another app. */
+    val aim: Offset get() = Offset(pos.x, pos.y - liftPx)
 
     /** Called when a drag begins (the launcher closes the drawer). */
     var onStart: () -> Unit = {}
@@ -50,7 +54,7 @@ class AppDragState {
     fun drop() {
         val a = app ?: return
         val at = pos
-        val landed = runCatching { onDrop?.invoke(a, at) == true }.getOrDefault(false)
+        val landed = runCatching { onDrop?.invoke(a, aim) == true }.getOrDefault(false)
         if (landed) { settleFrom = at; settling = a }
         app = null
         fromFolder = null

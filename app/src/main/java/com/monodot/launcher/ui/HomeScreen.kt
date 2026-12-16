@@ -495,7 +495,7 @@ fun HomeScreen(
         val carryCell by remember(appDrag, cols, cellPx, paged) {
             derivedStateOf {
                 val d = appDrag
-                if (d?.app == null) null else cellUnder(d.pos)?.let { (c, r) ->
+                if (d?.app == null) null else cellUnder(d.aim)?.let { (c, r) ->
                     val occ = vm.layout.occupantAt(c, r, cols)
                     // With pages, an app or folder under it makes way, so it lands right there.
                     if (paged && occ != null && occ.w == 1 && occ.h == 1 && (occ.isFolder || occ.isApp)) c to r
@@ -554,7 +554,7 @@ fun HomeScreen(
         val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
         // A carried app held still over the middle of another app or a folder for a moment makes a folder.
         var carryMergeReady by remember { mutableStateOf(false) }
-        val carryCentered by remember(appDrag, cols, cellPx, paged) { derivedStateOf { appDrag?.let { it.app != null && centeredUnder(it.pos) } ?: false } }
+        val carryCentered by remember(appDrag, cols, cellPx, paged) { derivedStateOf { appDrag?.let { it.app != null && centeredUnder(it.aim) } ?: false } }
         LaunchedEffect(carryCell, carryCentered, appDrag?.active) {
             carryMergeReady = false
             val d = appDrag ?: return@LaunchedEffect
@@ -572,7 +572,7 @@ fun HomeScreen(
             var since = 0L
             while (true) {
                 delay(40)
-                val pos = if (folderCarry) appDrag?.pos ?: continue else finger.value
+                val pos = if (folderCarry) appDrag?.aim ?: continue else finger.value
                 if (trashWait) {
                     if (pos.y > trashBottomPx + with(density) { 40.dp.toPx() }) trashWait = false
                     since = 0L; trashArmed = false
