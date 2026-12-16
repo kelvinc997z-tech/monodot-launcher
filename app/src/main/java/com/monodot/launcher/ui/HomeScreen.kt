@@ -491,11 +491,15 @@ fun HomeScreen(
             val fy = local.y / (cellPx + spreadPx)
             return kotlin.math.abs(fx - floor(fx) - 0.5f) < 0.32f && kotlin.math.abs(fy - floor(fy) - 0.5f) < 0.36f
         }
+        // Always the latest grid: the page size and row spacing settle after the first frame (the insets arrive
+        // late), and a carried app must aim at the grid as it is drawn now, not as it was first measured.
+        val cellUnderNow = rememberUpdatedState<(Offset) -> Pair<Int, Int>?> { cellUnder(it) }
+        val centeredUnderNow = rememberUpdatedState<(Offset) -> Boolean> { centeredUnder(it) }
         val carried = appDrag?.app
-        val carryCell by remember(appDrag, cols, cellPx, paged) {
+        val carryCell by remember(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) {
             derivedStateOf {
                 val d = appDrag
-                if (d?.app == null) null else cellUnder(d.aim)?.let { (c, r) ->
+                if (d?.app == null) null else cellUnderNow.value(d.aim)?.let { (c, r) ->
                     val occ = vm.layout.occupantAt(c, r, cols)
                     // With pages, an app or folder under it makes way, so it lands right there.
                     if (paged && occ != null && occ.w == 1 && occ.h == 1 && (occ.isFolder || occ.isApp)) c to r
@@ -554,7 +558,7 @@ fun HomeScreen(
         val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
         // A carried app held still over the middle of another app or a folder for a moment makes a folder.
         var carryMergeReady by remember { mutableStateOf(false) }
-        val carryCentered by remember(appDrag, cols, cellPx, paged) { derivedStateOf { appDrag?.let { it.app != null && centeredUnder(it.aim) } ?: false } }
+        val carryCentered by remember(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) { derivedStateOf { appDrag?.let { it.app != null && centeredUnderNow.value(it.aim) } ?: false } }
         LaunchedEffect(carryCell, carryCentered, appDrag?.active) {
             carryMergeReady = false
             val d = appDrag ?: return@LaunchedEffect
@@ -618,11 +622,11 @@ fun HomeScreen(
             // An Android widget can't come back once it's gone, so only Monodot's own items get an undo.
             if (item != null && item.appWidgetId == -1) { undoItem = item; undoUnhide = newlyHidden }
         }
-        if (appDrag != null) DisposableEffect(appDrag, cols, cellPx, paged) {
+        if (appDrag != null) DisposableEffect(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) {
             appDrag.onDrop = { app, at ->
                 var landed = false
                 val folder = appDrag.fromFolder
-                val (c, r) = cellUnder(at) ?: (0 to max(gridRowsNow - 1, 0))
+                val (c, r) = cellUnderNow.value(at) ?: (0 to max(gridRowsNow - 1, 0))
                 val occ = vm.layout.occupantAt(c, r, cols)
                 when {
                     // Let go over the trash: out of the folder, and not onto home.

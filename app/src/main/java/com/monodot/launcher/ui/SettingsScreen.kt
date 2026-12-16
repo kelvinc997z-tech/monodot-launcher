@@ -471,7 +471,7 @@ fun SettingsScreen(
                 }
             }
             item { ActionRow("Setup", "Choose the first options again", onClick = onOpenGuide) }
-            item { Text("Monodot 3.1.5", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
+            item { Text("Monodot 3.1.6", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
             item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
@@ -550,7 +550,7 @@ private fun summary(vm: LauncherViewModel, t: SettingsTab): Pair<String, Boolean
         SettingsTab.PRESETS -> "Save and load" to false
         SettingsTab.HIDDEN -> "" to false
         SettingsTab.LANGUAGE -> (when (prefs.language) { "en" -> "English"; "id" -> "Indonesian"; else -> "System" }) to false
-        SettingsTab.ABOUT -> "3.1.5" to false
+        SettingsTab.ABOUT -> "3.1.6" to false
     }
 }
 
