@@ -85,6 +85,16 @@ fun dynamicPalette(context: android.content.Context, dark: Boolean): Palette {
 
 private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 
+/**
+ * The launcher's colours in light or dark, for a widget that has its own setting.
+ * Keeps Material You tones when that is on, and the same accent otherwise.
+ */
+fun Palette.withMode(dark: Boolean, prefs: Prefs): Palette {
+    if (dark == isDark) return this
+    val seed = if (prefs.materialYou && android.os.Build.VERSION.SDK_INT >= 31) YouColors.seed else null
+    return if (seed != null) YouColors.palette(seed, dark) else palette(dark, Color(prefs.accent.argb))
+}
+
 val LocalPalette = staticCompositionLocalOf { palette(true, Color(0xFFE5322D)) }
 val LocalDotShape = staticCompositionLocalOf { DotShape.CIRCLE }
 val LocalLabelFont = staticCompositionLocalOf { LabelFont.SANS }

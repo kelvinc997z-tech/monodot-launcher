@@ -91,6 +91,8 @@ import com.monodot.launcher.ui.DotFont
 import com.monodot.launcher.ui.DotMatrixText
 import com.monodot.launcher.ui.LocalDotShape
 import com.monodot.launcher.ui.LocalPalette
+import com.monodot.launcher.ui.YouColors
+import com.monodot.launcher.ui.withMode
 import com.monodot.launcher.ui.drawDot
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -269,7 +271,12 @@ fun BuiltinWidget(
     val font = if (own.isEmpty()) com.monodot.launcher.ui.LocalWidgetFont.current
         else remember(own, appFont, rev) { com.monodot.launcher.ui.Fonts.widgetFamily(context, own, appFont) }
     val dots = if (own.isEmpty()) com.monodot.launcher.ui.LocalWidgetDots.current else own == "dots"
+    // A widget can be light or dark on its own, whatever the rest of the launcher uses.
+    val base = LocalPalette.current
+    val mode = when (item.opt("theme", "")) { "light" -> false; "dark" -> true; else -> null }
+    val pal = if (mode == null) base else remember(base, mode, YouColors.seed) { base.withMode(mode, vm.prefs) }
     CompositionLocalProvider(
+        LocalPalette provides pal,
         com.monodot.launcher.ui.LocalWidgetFont provides font,
         com.monodot.launcher.ui.LocalWidgetDots provides dots,
     ) { BuiltinWidgetBody(item, w, h, vm, onLongPress, onOpenOptions, onOpenSearch, modifier, type) }

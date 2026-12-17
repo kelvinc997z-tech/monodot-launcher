@@ -96,6 +96,10 @@ fun WidgetOptionsDialog(item: HomeItem, vm: LauncherViewModel, onMove: () -> Uni
             }
             if (type != WidgetType.ANDROID) {
                 ChoiceRow("Shape", WidgetShape.entries.map { it to it.label }, live.shape) { set("shape", it.name) }
+                ChoiceRow(
+                    "Theme", listOf("" to "Same as launcher", "light" to "Light mode", "dark" to "Dark mode"),
+                    live.opt("theme", ""),
+                ) { set("theme", it) }
             }
             // The dot picture has no text, so it has no font to pick.
             if (type != WidgetType.ANDROID && type != WidgetType.PIXEL) {
