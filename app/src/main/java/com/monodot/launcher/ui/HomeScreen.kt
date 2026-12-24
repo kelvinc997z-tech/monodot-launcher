@@ -324,8 +324,9 @@ fun HomeScreen(
         val roomH = maxHeight - topInset - bottomInset - (if (prefs.homeOnly) 18.dp else 12.dp)
         // Turned sideways, home gets a wider grid of its own, with icons and widgets at their upright size.
         // It is worked out from the upright layout and never saved, so turning back finds everything in place.
-        val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val uprightCell = (maxWidth - 12.dp * 2) / dataCols
+        // Read from the space home actually has, so the grid never mixes the old and new shape mid-turn.
+        val sideways = this.maxWidth > this.maxHeight
+        val uprightCell = ((maxWidth - 12.dp * 2) / dataCols).coerceAtLeast(1.dp)
         val measuredRows = floor((roomH / uprightCell)).toInt().coerceAtLeast(1)
         val dataRows = if (!sideways) measuredRows else remember(maxWidth, maxHeight, dataCols) {
             prefs.sp.getInt(UPRIGHT_ROWS_KEY + dataCols, 0).takeIf { it > 0 } ?: run {
@@ -343,14 +344,16 @@ fun HomeScreen(
         val navSides = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().let { it.calculateLeftPadding(ld) + it.calculateRightPadding(ld) }
         // The upright cell size: the screen's short side shared by the upright columns.
         val sideCell = run {
-            val c = (maxHeight - 12.dp * 2) / dataCols
+            val c = ((maxHeight - 12.dp * 2) / dataCols).coerceAtLeast(1.dp)
             // At least two rows always fit.
-            if (roomH / c < 2f) roomH / 2 else c
+            (if (roomH / c < 2f) roomH / 2 else c).coerceAtLeast(1.dp)
         }
-        val cols = if (sideways) floor((maxWidth - navSides - 12.dp * 2) / sideCell).toInt().coerceIn(dataCols, 12) else dataCols
-        val fitRows = if (sideways) floor(roomH / sideCell).toInt().coerceAtLeast(1) else dataRows
-        val fullCell = if (sideways) sideCell else uprightCell
-        val pageWpx = with(density) { maxWidth.toPx() }
+        val sideW = (maxWidth - navSides - 12.dp * 2).coerceAtLeast(1.dp)
+        val cols = if (sideways) floor(sideW / sideCell).toInt().coerceIn(dataCols, 12) else dataCols
+        val fullCell = if (sideways) minOf(sideCell, sideW / cols) else uprightCell
+        val fitRows = if (sideways) floor(roomH / fullCell).toInt().coerceAtLeast(1) else dataRows
+        // Never zero, even in the one empty frame some phones draw while turning.
+        val pageWpx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
 
         val items = vm.layout.items
         val uprightPlaced = remember(items, dataCols, appsByKey) {
@@ -410,7 +413,7 @@ fun HomeScreen(
         // How many full rows fit, counting the margin at the bottom, for checking a move before it happens.
         val capNow by rememberUpdatedState(roomMax / fullCell)
         val gridYAnim by animateDpAsState(gridY, spring(0.85f, Spring.StiffnessMediumLow), label = "homeY")
-        val hPad = (maxWidth - navSides - cell * cols) / 2
+        val hPad = ((maxWidth - navSides - cell * cols) / 2).coerceAtLeast(0.dp)
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
         val spreadPx = with(density) { spread.toPx() }
