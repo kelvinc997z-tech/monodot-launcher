@@ -295,6 +295,7 @@ object I18n {
         "Rounded" to "Membulat",
         "Same as others" to "Samakan dengan yang lain",
         "Same as launcher" to "Ikuti launcher",
+        "Turn your phone upright to move things" to "Putar HP ke posisi tegak untuk memindahkan",
         "Light mode" to "Mode terang",
         "Dark mode" to "Mode gelap",
         "Same time" to "Waktu sama",

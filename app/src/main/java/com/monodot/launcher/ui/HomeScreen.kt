@@ -104,6 +104,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.monodot.launcher.LauncherViewModel
 import com.monodot.launcher.data.HomeItem
 import com.monodot.launcher.data.Placed
+import com.monodot.launcher.data.LandscapePlan
 import com.monodot.launcher.data.WidgetType
 import com.monodot.launcher.system.startSafely
 import com.monodot.launcher.ui.widgets.BuiltinWidget
@@ -251,6 +252,8 @@ fun HomeScreen(
         }
     }
     val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    // Sideways, pages can't be rearranged: the pinch that shows them all works upright only.
+    val turnedNow by rememberUpdatedState(androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
     val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
     // Where the finger is on the home screen, watched without taking the touch, for the trash at the top.
@@ -289,7 +292,7 @@ fun HomeScreen(
                                 val ab = (sb - sa) / (sb - sa).getDistance().coerceAtLeast(1f)
                                 val inA = (a.position - sa).x * ab.x + (a.position - sa).y * ab.y
                                 val inB = -((b.position - sb).x * ab.x + (b.position - sb).y * ab.y)
-                                if (inA > minMove && inB > minMove) {
+                                if (inA > minMove && inB > minMove && !turnedNow) {
                                     pinchFrom = 0f; pinchOk = false
                                     overviewOpen = true
                                     down.forEach { it.consume() }
@@ -313,36 +316,55 @@ fun HomeScreen(
         val tallest = remember(maxWidth) { arrayOf(0.dp) }
         if (this.maxHeight > tallest[0]) tallest[0] = this.maxHeight
         val maxHeight = tallest[0]
-        val cols = prefs.homeColumns.coerceIn(3, 6)
+        // The upright grid: what is saved, and what every change to home is worked out on.
+        val dataCols = prefs.homeColumns.coerceIn(3, 6)
         // Home is split into pages you swipe sideways, in both modes. One of them is the home page.
         val paged = true
         // The room between the status bar and the navigation bar.
         val roomH = maxHeight - topInset - bottomInset - (if (prefs.homeOnly) 18.dp else 12.dp)
-        // Turned sideways, home shows the very same grid as upright, only smaller so every row still fits.
-        // Every icon keeps its cell, so nothing moves and the upright layout is never rewritten.
+        // Turned sideways, home gets a wider grid of its own, with icons and widgets at their upright size.
+        // It is worked out from the upright layout and never saved, so turning back finds everything in place.
         val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val uprightCell = (maxWidth - 12.dp * 2) / cols
+        val uprightCell = (maxWidth - 12.dp * 2) / dataCols
         val measuredRows = floor((roomH / uprightCell)).toInt().coerceAtLeast(1)
-        val fitRows = if (!sideways) measuredRows else remember(maxWidth, maxHeight, cols) {
-            prefs.sp.getInt(UPRIGHT_ROWS_KEY + cols, 0).takeIf { it > 0 } ?: run {
+        val dataRows = if (!sideways) measuredRows else remember(maxWidth, maxHeight, dataCols) {
+            prefs.sp.getInt(UPRIGHT_ROWS_KEY + dataCols, 0).takeIf { it > 0 } ?: run {
                 // Never seen upright yet (a tablet kept sideways): guess the upright grid from the screen turned round.
                 val upW = maxHeight + topInset + bottomInset
                 val upRoom = maxWidth - topInset - bottomInset - (if (prefs.homeOnly) 18.dp else 12.dp)
-                floor(upRoom / ((upW - 12.dp * 2) / cols)).toInt().coerceAtLeast(1)
+                floor(upRoom / ((upW - 12.dp * 2) / dataCols)).toInt().coerceAtLeast(1)
             }
         }
         if (!sideways) SideEffect {
-            if (prefs.sp.getInt(UPRIGHT_ROWS_KEY + cols, 0) != measuredRows) prefs.sp.edit().putInt(UPRIGHT_ROWS_KEY + cols, measuredRows).apply()
+            if (prefs.sp.getInt(UPRIGHT_ROWS_KEY + dataCols, 0) != measuredRows) prefs.sp.edit().putInt(UPRIGHT_ROWS_KEY + dataCols, measuredRows).apply()
         }
-        val fullCell = if (sideways) minOf(uprightCell, roomH / fitRows) else uprightCell
+        // Sideways, the navigation bar or a camera cutout can sit at a side.
+        val ld = androidx.compose.ui.platform.LocalLayoutDirection.current
+        val navSides = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().let { it.calculateLeftPadding(ld) + it.calculateRightPadding(ld) }
+        // The upright cell size: the screen's short side shared by the upright columns.
+        val sideCell = run {
+            val c = (maxHeight - 12.dp * 2) / dataCols
+            // At least two rows always fit.
+            if (roomH / c < 2f) roomH / 2 else c
+        }
+        val cols = if (sideways) floor((maxWidth - navSides - 12.dp * 2) / sideCell).toInt().coerceIn(dataCols, 12) else dataCols
+        val fitRows = if (sideways) floor(roomH / sideCell).toInt().coerceAtLeast(1) else dataRows
+        val fullCell = if (sideways) sideCell else uprightCell
         val pageWpx = with(density) { maxWidth.toPx() }
-        val homePage = prefs.homePage
 
         val items = vm.layout.items
-        val placed = remember(items, cols, appsByKey) {
+        val uprightPlaced = remember(items, dataCols, appsByKey) {
             items.filter { it.isPlaced && (!it.isApp || appsByKey.containsKey(it.appKey)) }
-                .map { Placed(it, it.col.coerceIn(0, cols - 1), it.row, it.w.coerceIn(1, cols - it.col.coerceIn(0, cols - 1)), it.h) }
+                .map { Placed(it, it.col.coerceIn(0, dataCols - 1), it.row, it.w.coerceIn(1, dataCols - it.col.coerceIn(0, dataCols - 1)), it.h) }
         }
+        val sidePlan = if (!sideways) null else remember(uprightPlaced, dataRows, cols, fitRows, prefs.homePages, prefs.homePage) {
+            LandscapePlan.of(uprightPlaced, dataRows, maxOf(prefs.homePages, prefs.homePage + 1), cols, fitRows)
+        }
+        val placed = sidePlan?.placed ?: uprightPlaced
+        // The home page, counted in the pages shown: sideways, an upright page can take more than one.
+        val homePage = sidePlan?.pageStart?.getOrNull(prefs.homePage) ?: prefs.homePage
+        // The upright page behind a page on screen, for anything that adds to home.
+        fun uprightPage(shown: Int): Int = sidePlan?.pageOwner?.getOrNull(shown) ?: shown
         // Only what actually shows on home counts towards its height.
         val usedRows = placed.maxOfOrNull { it.row + it.h } ?: 0
         val firstUsed = placed.minOfOrNull { it.row } ?: 0
@@ -388,19 +410,20 @@ fun HomeScreen(
         // How many full rows fit, counting the margin at the bottom, for checking a move before it happens.
         val capNow by rememberUpdatedState(roomMax / fullCell)
         val gridYAnim by animateDpAsState(gridY, spring(0.85f, Spring.StiffnessMediumLow), label = "homeY")
-        val hPad = (maxWidth - cell * cols) / 2
+        val hPad = (maxWidth - navSides - cell * cols) / 2
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
         val spreadPx = with(density) { spread.toPx() }
-        LaunchedEffect(items, cols, fitRows, paged, homePage, prefs.pageOrder, appsByKey, movingId == null) {
-            vm.layout.pageRows = if (paged) fitRows else 0
-            vm.layout.homePage = homePage
+        // Always worked out on the upright grid, also while sideways, so turning the phone never moves anything.
+        LaunchedEffect(items, dataCols, dataRows, paged, prefs.homePage, prefs.pageOrder, appsByKey, movingId == null) {
+            vm.layout.pageRows = if (paged) dataRows else 0
+            vm.layout.homePage = prefs.homePage
             // The app drawer home used to be one page anchored to the bottom. Once, lift it so it fits on its page.
             if (!prefs.homeOnly && !prefs.sp.getBoolean("drawer_paged_3025", false)) {
                 prefs.sp.edit().putBoolean("drawer_paged_3025", true).apply()
-                vm.layout.liftInto(fitRows)
+                vm.layout.liftInto(dataRows)
             }
-            vm.layout.ensurePlaced(cols, if (paged) fitRows else homeRows)
+            vm.layout.ensurePlaced(dataCols, dataRows)
             // A to Z: the pages other than home keep every app and folder in order, also ones just added or put back.
             if (paged && prefs.pageOrder != com.monodot.launcher.data.PageOrder.FREE && appsByKey.isNotEmpty() && movingId == null) {
                 // After a drop, let the app settle first, then everything glides into order.
@@ -413,7 +436,7 @@ fun HomeScreen(
                         h.appKey?.let { k -> appsByKey[k]?.installedAt } ?: (h.apps.orEmpty().maxOfOrNull { k -> appsByKey[k]?.installedAt ?: 0L } ?: 0L)
                     }.then(byName)
                 } else byName
-                vm.layout.sortAppPages(cols, order)
+                vm.layout.sortAppPages(dataCols, order)
             }
         }
         // One spare row under the last one, so something can be dropped below it.
@@ -443,10 +466,13 @@ fun HomeScreen(
 
         // ---- pages (Home screen only) ----
         // Page n holds rows n*fitRows until (n+1)*fitRows. One grid holds every page side by side, so a drag can cross pages.
-        val scroll = remember { Animatable(prefs.homePage * pageWpx) }
+        val scroll = remember { Animatable(homePage * pageWpx) }
+        // Turning the phone round changes the page width and the pages, so home goes back to its home page.
+        LaunchedEffect(sideways) { scroll.snapTo(homePage * pageWpx) }
         // The page position when the item in your hand was picked up; it stays under your finger while pages slide.
         var scroll0 by remember { mutableFloatStateOf(0f) }
-        val usedPages = if (paged) maxOf(1, (usedRows + fitRows - 1) / fitRows, prefs.homePages, homePage + 1) else 1
+        val usedPages = if (sidePlan != null) maxOf(1, sidePlan.pages, homePage + 1)
+            else if (paged) maxOf(1, (usedRows + fitRows - 1) / fitRows, prefs.homePages, homePage + 1) else 1
         val pageCount = usedPages + if (paged && (movingId != null || appDrag?.active == true)) 1 else 0
         val pageCountNow by rememberUpdatedState(pageCount)
         LaunchedEffect(paged, usedPages, movingId == null) {
@@ -525,7 +551,8 @@ fun HomeScreen(
         val carryCell by remember(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) {
             derivedStateOf {
                 val d = appDrag
-                if (d?.app == null) null else cellUnderNow.value(d.aim)?.let { (c, r) ->
+                // Sideways nothing is placed by hand, so there is no landing spot to show.
+                if (d?.app == null || sideways) null else cellUnderNow.value(d.aim)?.let { (c, r) ->
                     val occ = vm.layout.occupantAt(c, r, cols)
                     // With pages, an app or folder under it makes way, so it lands right there.
                     if (paged && occ != null && occ.w == 1 && occ.h == 1 && (occ.isFolder || occ.isApp)) c to r
@@ -566,10 +593,10 @@ fun HomeScreen(
         val trashBottomPx = with(density) { (topInset + 70.dp).toPx() }
         val trashSidePx = pageWpx * 0.15f
         // Dragging an app on a page other than home, the bar at the top splits: the left half takes it to home.
-        val onHomePage by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() == prefs.homePage } }
+        val onHomePage by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() == homePage } }
         // New widgets go on the page you're looking at.
         val pageInView by remember(pageWpx) { derivedStateOf { (scroll.value / pageWpx).roundToInt() } }
-        LaunchedEffect(pageInView, paged) { vm.layout.currentPage = if (paged) pageInView else -1 }
+        LaunchedEffect(pageInView, paged, sidePlan) { vm.layout.currentPage = if (paged) uprightPage(pageInView) else -1 }
         val movingIsWidget = placed.firstOrNull { it.item.id == movingId }?.item?.widget != null
         // On the home page the left half sends it back to the other pages, and the right half hides the app.
         // An app carried out of a folder gets the same bar on other pages: To home on the left, Remove on the right.
@@ -586,7 +613,7 @@ fun HomeScreen(
         val folderCarry = appDrag?.active == true && appDrag.fromFolder != null
         // A carried app held still over the middle of another app or a folder for a moment makes a folder.
         var carryMergeReady by remember { mutableStateOf(false) }
-        val carryCentered by remember(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) { derivedStateOf { appDrag?.let { it.app != null && centeredUnderNow.value(it.aim) } ?: false } }
+        val carryCentered by remember(appDrag, cols, cellPx, paged, spreadPx, fitRows, pageWpx, hPadPx) { derivedStateOf { appDrag?.let { it.app != null && !sideways && centeredUnderNow.value(it.aim) } ?: false } }
         // Carried apps behave like an app moved on home: the ones in the way slide aside after a short pause,
         // and held still on the middle of another app or folder it offers a folder instead.
         var carryShifting by remember { mutableStateOf(false) }
@@ -647,7 +674,7 @@ fun HomeScreen(
                         trashWait = true
                         homeHot = false
                         since = 0L
-                        scroll.animateTo(prefs.homePage * pageWpx, tween(620, easing = FastOutSlowInEasing))
+                        scroll.animateTo(homePage * pageWpx, tween(620, easing = FastOutSlowInEasing))
                     }
                 } else { since = 0L; homeHot = false }
             }
@@ -685,8 +712,19 @@ fun HomeScreen(
                     }
                     // Let go over To home: out of the folder and onto the home page, like the menu's Move to home.
                     folder != null && homeHot && inHomeZone(at) -> {
-                        if (!vm.layout.takeOutToPage(folder, app.key, cols, prefs.homePage))
+                        if (!vm.layout.takeOutToPage(folder, app.key, dataCols, prefs.homePage))
                             android.widget.Toast.makeText(context, tr("No room on the home page"), android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    // Sideways, home only shows the upright layout, so a dropped app goes where it would go upright:
+                    // out of a folder onto the page on screen, from the drawer onto the first free spot.
+                    sideways -> {
+                        if (folder != null) {
+                            if (!vm.layout.takeOutToPage(folder, app.key, dataCols, uprightPage((scroll.value / pageWpx).roundToInt())))
+                                android.widget.Toast.makeText(context, tr("No room on the home page"), android.widget.Toast.LENGTH_SHORT).show()
+                        } else if (vm.layout.items.none { it.appKey == app.key || it.apps?.contains(app.key) == true }) {
+                            vm.layout.addMissing(listOf(app.key))
+                            vm.layout.ensurePlaced(dataCols, dataRows)
+                        }
                     }
                     // Let go back on its own folder: nothing changes.
                     folder != null && occ?.id == folder -> {}
@@ -765,8 +803,8 @@ fun HomeScreen(
             optionsOpen = false
             overviewOpen = false
             if (paged && movingId == null) {
-                if (homeKey < 0) scroll.snapTo(prefs.homePage * pageWpx)
-                else scroll.animateTo(prefs.homePage * pageWpx, spring(0.9f, Spring.StiffnessMediumLow))
+                if (homeKey < 0) scroll.snapTo(homePage * pageWpx)
+                else scroll.animateTo(homePage * pageWpx, spring(0.9f, Spring.StiffnessMediumLow))
             }
         }
         CoversHome(optionsOpen || movingId != null)
@@ -792,6 +830,11 @@ fun HomeScreen(
         }
 
         fun beginMove(id: Long, lift: Boolean) {
+            // Sideways is only a view of the upright home, so things are moved upright.
+            if (sideways) {
+                if (!lift) android.widget.Toast.makeText(context, tr("Turn your phone upright to move things"), android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
             scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.stop(); drag.snapTo(Offset.Zero); grow.snapTo(Offset.Zero) }
             scroll0 = scroll.value
             settlingId = null
@@ -845,6 +888,8 @@ fun HomeScreen(
 
         // Drop the item being dragged on the nearest free cell, then glide it the last few pixels.
         fun dropAt(id: Long, thenExit: Boolean) {
+            // Sideways nothing is moved by hand (see beginMove), so nothing is ever written from the wide grid.
+            if (sideways) return
             // On the home page, let go over the left half of the bar: back to the other pages, where it came from.
             if (dragging && onHomePage && inHomeZone(finger.value) && !prefs.homeOnly) {
                 // App drawer mode: the left half just takes it off home; it stays in the drawer.
@@ -1141,6 +1186,7 @@ fun HomeScreen(
                                 onHoldDrag = { d -> handMoved = true; scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + d) } },
                                 onHoldMenu = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                                 onOpenFolder = { openFolder = it },
+                                homePageShown = homePage,
                                 onHoldEnd = { moved, menuShown ->
                                     // Widgets stay picked up after you let go, so you can resize them or move them again.
                                     // Apps settle straight away, and an open menu takes over from the move.
@@ -1753,6 +1799,7 @@ private fun PlacedItem(
     onHoldMenu: () -> Unit,
     onHoldEnd: (moved: Boolean, menuShown: Boolean) -> Unit,
     onOpenFolder: (Long) -> Unit = {},
+    homePageShown: Int = -1,
 ) {
     val density = LocalDensity.current
     val offset = with(density) { IntOffset((cell * pl.col).roundToPx(), (cell * pl.row).roundToPx()) }
@@ -1807,7 +1854,7 @@ private fun PlacedItem(
     ) {
         val prefs = vm.prefs
         // In Home screen only, pages other than the home page follow the App drawer name settings.
-        val later = prefs.homeOnly && pl.row / rows.coerceAtLeast(1) != prefs.homePage
+        val later = prefs.homeOnly && pl.row / rows.coerceAtLeast(1) != (if (homePageShown >= 0) homePageShown else prefs.homePage)
         val ink = if (later) {
             if (prefs.drawerText == com.monodot.launcher.data.BarIcons.WHITE) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF111111)
         } else LocalLabelColor.current
