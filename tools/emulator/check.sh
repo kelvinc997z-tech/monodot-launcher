@@ -44,6 +44,7 @@ FAIL=0
 run_case() {
   local name=$1 size=$2 dens=$3 mode=$4
   echo "=== $name ($size @$dens, $mode)"
+  adb logcat -c -b crash 2>/dev/null
   adb shell wm size "$size"; adb shell wm density "$dens"
   rot 0
   seed "$mode"
@@ -79,6 +80,8 @@ run_case() {
   rot 0
   dump "$name-7-upright-after-cold"
   shot "$name-7-upright-after-cold"
+  adb logcat -d -b crash > "$OUT/$name-crashes.txt" 2>/dev/null
+  if grep -q "$PKG" "$OUT/$name-crashes.txt"; then echo "CRASH  $name"; grep -m1 -A12 "FATAL EXCEPTION" "$OUT/$name-crashes.txt"; FAIL=1; else echo "NO CRASH $name"; fi
   same "$name-1-upright" "$name-2-sideways" "$name: upright -> sideways"
   same "$name-1-upright" "$name-3-upright-again" "$name: back upright"
   same "$name-1-upright" "$name-4-sideways-after-drag" "$name: drag while sideways"

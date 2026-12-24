@@ -2,7 +2,13 @@
 import html, json, re, sys
 
 def prefs(acts_file, mode):
-    acts = [l.strip() for l in open(acts_file) if l.strip()]
+    # Monodot keys apps by the full component name; the activity list gives short ones (pkg/.Class).
+    acts = []
+    for l in open(acts_file):
+        l = l.strip()
+        if not l: continue
+        pkg, cls = l.split("/", 1)
+        acts.append(pkg + "/" + (pkg + cls if cls.startswith(".") else cls))
     a = lambda i: acts[i % len(acts)]
     # Like the owner's home: a picture, clock, battery, weather, apps, progress, storage and a row of four apps.
     items = [
