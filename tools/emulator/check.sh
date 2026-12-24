@@ -48,34 +48,43 @@ run_case() {
   rot 0
   seed "$mode"
   home
+  sleep 6
   dump "$name-0-seeded"
   shot "$name-1-upright"
   dump "$name-1-upright"
   rot 1
   shot "$name-2-sideways"
   dump "$name-2-sideways"
-  # Hold an icon and drag it while sideways (nothing may change), then let go.
-  read -r W H < <(adb shell wm size | tr -d '\r' | awk -F'[ x]' '/Override/{print $3, $4}')
-  adb shell input swipe $((H * 30 / 100)) $((W * 60 / 100)) $((H * 55 / 100)) $((W * 40 / 100)) 2500
-  sleep 3
-  shot "$name-3-sideways-after-drag"
-  dump "$name-3-sideways-after-drag"
-  adb shell input keyevent KEYCODE_BACK; sleep 1
   rot 0
-  shot "$name-4-upright-again"
-  dump "$name-4-upright-again"
+  shot "$name-3-upright-again"
+  dump "$name-3-upright-again"
+  # Turn again, then hold an icon and drag it while sideways. Nothing may change.
+  rot 1
+  read -r W H < <(adb shell wm size | tr -d '\r' | awk -F'[ x]' '/Override/{print $3, $4}')
+  adb shell input swipe $((H * 30 / 100)) $((W * 60 / 100)) $((H * 55 / 100)) $((W * 40 / 100)) 2500 &
+  sleep 2; shot "$name-4a-sideways-while-dragging"; wait
+  sleep 3
+  shot "$name-4-sideways-after-drag"
+  dump "$name-4-sideways-after-drag"
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  dump "$name-4b-sideways-after-back"
+  rot 0
+  shot "$name-5-upright-after-drag"
+  dump "$name-5-upright-after-drag"
   # Cold start while sideways.
   adb shell am force-stop "$PKG"
   rot 1
   home
-  shot "$name-5-sideways-cold"
+  shot "$name-6-sideways-cold"
   rot 0
-  dump "$name-6-upright-after-cold"
-  shot "$name-6-upright-after-cold"
+  dump "$name-7-upright-after-cold"
+  shot "$name-7-upright-after-cold"
   same "$name-1-upright" "$name-2-sideways" "$name: upright -> sideways"
-  same "$name-1-upright" "$name-3-sideways-after-drag" "$name: drag while sideways"
-  same "$name-1-upright" "$name-4-upright-again" "$name: back upright"
-  same "$name-1-upright" "$name-6-upright-after-cold" "$name: cold start sideways, then upright"
+  same "$name-1-upright" "$name-3-upright-again" "$name: back upright"
+  same "$name-1-upright" "$name-4-sideways-after-drag" "$name: drag while sideways"
+  same "$name-1-upright" "$name-4b-sideways-after-back" "$name: back key while sideways"
+  same "$name-1-upright" "$name-5-upright-after-drag" "$name: upright after the drag"
+  same "$name-1-upright" "$name-7-upright-after-cold" "$name: cold start sideways, then upright"
 }
 
 run_case phone-drawer   1177x2576 450 drawer
