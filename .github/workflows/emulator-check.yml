@@ -7,6 +7,9 @@ on:
     branches: ["check/**"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   emulator:
     runs-on: ubuntu-latest
@@ -39,3 +42,13 @@ jobs:
         with:
           name: emulator-check
           path: emu-out/
+      # The pictures also go on a "emulator-check" pre-release, so they can be fetched like the APK.
+      - name: Publish pictures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd emu-out && zip -qr ../emulator-check.zip .)
+          gh release delete emulator-check --yes --cleanup-tag || true
+          gh release create emulator-check emulator-check.zip --target "$GITHUB_SHA" --prerelease \
+            --title "Emulator check" --notes "Screenshots and layout dumps for commit $GITHUB_SHA."

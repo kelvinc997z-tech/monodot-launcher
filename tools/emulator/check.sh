@@ -29,6 +29,8 @@ seed() {
   adb shell "D=/data/data/$PKG; U=\$(stat -c %u \$D); mkdir -p \$D/shared_prefs; cp /data/local/tmp/monodot.xml \$D/shared_prefs/monodot.xml; chown -R \$U:\$U \$D/shared_prefs; chmod 771 \$D/shared_prefs; chmod 660 \$D/shared_prefs/monodot.xml; restorecon -R \$D/shared_prefs"
 }
 same() {
+  echo "  $1: $(items "$1" | cut -c1-160)"
+  echo "  $2: $(items "$2" | cut -c1-160)"
   if [ "$(items "$1")" = "$(items "$2")" ]; then echo "SAME   $3"; else echo "DIFF   $3"; diff <(items "$1" | tr ',' '\n') <(items "$2" | tr ',' '\n') | head -20; FAIL=1; fi
 }
 
