@@ -11,6 +11,8 @@ adb wait-for-device
 adb root >/dev/null 2>&1; sleep 4; adb wait-for-device
 adb install -r "$APK" || exit 1
 adb shell cmd package set-home-activity "$PKG/.MainActivity"
+# The emulator's own launcher would otherwise get in the way (and stop responding).
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
 adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
@@ -20,7 +22,11 @@ echo "Launcher activities: $(wc -l < "$OUT/activities.txt")"
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell "cat /data/data/$PKG/shared_prefs/monodot.xml" > "$OUT/$1.xml"; }
 items() { python3 tools/emulator/layout.py items "$OUT/$1.xml"; }
-rot() { adb shell settings put system user_rotation "$1"; sleep 5; }
+rot() {
+  adb shell wm user-rotation lock "$1" >/dev/null 2>&1 || adb shell settings put system user_rotation "$1"
+  sleep 6
+  echo "  rotation now: $(adb shell dumpsys window displays | tr -d '\r' | grep -o 'mCurrentRotation=[^ ]*' | head -1)"
+}
 home() { adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; sleep 7; }
 seed() {
   adb shell am force-stop "$PKG"
