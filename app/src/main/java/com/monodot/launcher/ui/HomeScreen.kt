@@ -377,7 +377,11 @@ fun HomeScreen(
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
         val spreadPx = with(density) { spread.toPx() }
-        LaunchedEffect(items, cols, fitRows, paged, homePage, prefs.pageOrder, appsByKey, movingId == null) {
+        // Home stays upright, but if the screen is ever sideways (split screen, a phone that ignores the lock),
+        // leave every icon where it is instead of fitting them into the short, wide grid.
+        val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        LaunchedEffect(items, cols, fitRows, paged, homePage, prefs.pageOrder, appsByKey, movingId == null, sideways) {
+            if (sideways) return@LaunchedEffect
             vm.layout.pageRows = if (paged) fitRows else 0
             vm.layout.homePage = homePage
             // The app drawer home used to be one page anchored to the bottom. Once, lift it so it fits on its page.
