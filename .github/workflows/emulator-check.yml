@@ -20,8 +20,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Unit tests and debug APK
-        run: chmod +x gradlew && ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      # The release build, as shipped (R8 included). Without the signing key it is signed with the debug key.
+      - name: Unit tests and release APK
+        run: chmod +x gradlew && ./gradlew --no-daemon testDebugUnitTest assembleRelease
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

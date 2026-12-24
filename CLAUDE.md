@@ -74,6 +74,8 @@ Never fill the drawer with a solid colour or a blend of the wallpaper's colours 
 ## Working with the owner
 
 - Every change ships as an APK they install over the last one. Verify the APK holds the new version string before you say it's ready.
+- **Try every build before you send it. A build that compiles is not enough.** Push the exact commit to a `check/…` branch: `.github/workflows/emulator-check.yml` runs the release APK on a real emulator (phone and tablet, App drawer and Home screen only), turns it upright, sideways and back, tries a drag, and checks that the saved home layout is unchanged and that Monodot never crashed. Read the result (`RESULT: ALL SAME`, no `CRASH` lines), download the pictures from the `emulator-check` pre-release and look at them yourself. Add steps to `tools/emulator/check.sh` for whatever the change touches. Only then send the APK, and say what was tested and what wasn't.
+- Landscape has its own wider grid (`data/LandscapePlan.kt`), worked out from the upright layout and never saved. Nothing is moved by hand while sideways. Every change to home is worked out on the upright grid (`dataCols`, `dataRows` in `HomeScreen.kt`).
 - Be honest about what you couldn't test on a device. They lose patience with guesses presented as fixes. Find the real cause first, from their screenshots and from Android's actual rules.
 - Keep replies short and plain, and lead with what changed.
 

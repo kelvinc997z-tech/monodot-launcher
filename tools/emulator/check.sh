@@ -4,7 +4,7 @@
 # every step and checks that the saved upright layout (home_items) is exactly the same afterwards.
 set -u
 PKG=com.monodot.launcher
-APK=app/build/outputs/apk/debug/app-debug.apk
+APK=app/build/outputs/apk/release/app-release.apk
 OUT=emu-out
 mkdir -p "$OUT"
 adb wait-for-device

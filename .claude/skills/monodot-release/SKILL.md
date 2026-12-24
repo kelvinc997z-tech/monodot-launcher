@@ -7,12 +7,23 @@ description: Build, publish and verify a new Monodot APK. Use whenever a change 
 
 1. **Bump the version.** In `app/build.gradle.kts`, raise `versionCode` by 1 and set the new `versionName`. Change the About line `Text("Monodot X.Y", …)` in `app/src/main/java/com/monodot/launcher/ui/SettingsScreen.kt` to match.
 
-2. **Commit and push to `main`.** The workflow builds on every push:
+2. **Try it on the emulator first. Never skip this.** Push the exact commit you will ship to a `check/<topic>` branch. The "Emulator check" workflow installs the release APK on an emulator, runs `tools/emulator/check.sh` (phone 1177x2576 and tablet 1600x2560, App drawer and Home screen only, upright, sideways, a drag, back upright, a cold start sideways) and publishes the screenshots and layout dumps as the `emulator-check` pre-release:
+   ```bash
+   git push origin HEAD:check/<topic>
+   # wait for the "Emulator check" run on that branch, then:
+   J=$(gh api repos/$R/actions/runs/$RID/jobs --jq '.jobs[0].id')
+   gh api repos/$R/actions/jobs/$J/logs | grep -E "SAME|DIFF|CRASH|RESULT"
+   A=$(gh api repos/$R/releases/tags/emulator-check --jq '.assets[0].id')
+   gh api -H "Accept: application/octet-stream" repos/$R/releases/assets/$A > emulator-check.zip
+   ```
+   It must say `RESULT: ALL SAME` with no `CRASH` line. Open the pictures and look at them. Add checks to `tools/emulator/check.sh` for what the change touches. Fix and run again until it passes. A build that only compiles is not ready.
+
+3. **Commit and push to `main`.** The workflow builds on every push:
    ```bash
    git add -A && git commit -m "X.Y: what changed" && git push origin main
    ```
 
-3. **Wait for CI and read any compile errors:**
+4. **Wait for CI and read any compile errors:**
    ```bash
    R=kelvinc997z-tech/monodot-launcher; sleep 12
    RID=$(gh api "repos/$R/actions/runs?per_page=1" --jq '.workflow_runs[0].id')
@@ -22,7 +33,7 @@ description: Build, publish and verify a new Monodot APK. Use whenever a change 
    ```
    A line like `e: The daemon has terminated unexpectedly…` is harmless if `BUILD SUCCESSFUL` follows. Fix each `e: file:///…` error and push again.
 
-4. **Download the published APK and check it's the new build.** The release can lag the run by a few seconds:
+5. **Download the published APK and check it's the new build.** The release can lag the run by a few seconds:
    ```bash
    H=$(git rev-parse HEAD)
    for i in $(seq 1 20); do T=$(gh api repos/$R/releases/tags/latest --jq .target_commitish); [[ $T == $H ]] && break; sleep 6; done
@@ -32,7 +43,7 @@ description: Build, publish and verify a new Monodot APK. Use whenever a change 
    ```
    It must print `True`.
 
-5. **Hand it over.** The owner downloads `Monodot.apk` from the repo's `latest` release, or gets the file directly, and installs it over the old app. Say what changed and what you couldn't test on a phone.
+6. **Hand it over.** The owner downloads `Monodot.apk` from the repo's `latest` release, or gets the file directly, and installs it over the old app. Say what changed, what the emulator run checked, and what it couldn't.
 
 ## Notes
 
