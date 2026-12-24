@@ -314,12 +314,27 @@ fun HomeScreen(
         if (this.maxHeight > tallest[0]) tallest[0] = this.maxHeight
         val maxHeight = tallest[0]
         val cols = prefs.homeColumns.coerceIn(3, 6)
-        val fullCell = (maxWidth - 12.dp * 2) / cols
         // Home is split into pages you swipe sideways, in both modes. One of them is the home page.
         val paged = true
         // The room between the status bar and the navigation bar.
         val roomH = maxHeight - topInset - bottomInset - (if (prefs.homeOnly) 18.dp else 12.dp)
-        val fitRows = floor((roomH / fullCell)).toInt().coerceAtLeast(1)
+        // Turned sideways, home shows the very same grid as upright, only smaller so every row still fits.
+        // Every icon keeps its cell, so nothing moves and the upright layout is never rewritten.
+        val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val uprightCell = (maxWidth - 12.dp * 2) / cols
+        val measuredRows = floor((roomH / uprightCell)).toInt().coerceAtLeast(1)
+        val fitRows = if (!sideways) measuredRows else remember(maxWidth, maxHeight, cols) {
+            prefs.sp.getInt(UPRIGHT_ROWS_KEY + cols, 0).takeIf { it > 0 } ?: run {
+                // Never seen upright yet (a tablet kept sideways): guess the upright grid from the screen turned round.
+                val upW = maxHeight + topInset + bottomInset
+                val upRoom = maxWidth - topInset - bottomInset - (if (prefs.homeOnly) 18.dp else 12.dp)
+                floor(upRoom / ((upW - 12.dp * 2) / cols)).toInt().coerceAtLeast(1)
+            }
+        }
+        if (!sideways) SideEffect {
+            if (prefs.sp.getInt(UPRIGHT_ROWS_KEY + cols, 0) != measuredRows) prefs.sp.edit().putInt(UPRIGHT_ROWS_KEY + cols, measuredRows).apply()
+        }
+        val fullCell = if (sideways) minOf(uprightCell, roomH / fitRows) else uprightCell
         val pageWpx = with(density) { maxWidth.toPx() }
         val homePage = prefs.homePage
 
@@ -377,11 +392,7 @@ fun HomeScreen(
         val cellPx = with(density) { cell.toPx() }
         val hPadPx = with(density) { hPad.toPx() }
         val spreadPx = with(density) { spread.toPx() }
-        // Home stays upright, but if the screen is ever sideways (split screen, a phone that ignores the lock),
-        // leave every icon where it is instead of fitting them into the short, wide grid.
-        val sideways = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        LaunchedEffect(items, cols, fitRows, paged, homePage, prefs.pageOrder, appsByKey, movingId == null, sideways) {
-            if (sideways) return@LaunchedEffect
+        LaunchedEffect(items, cols, fitRows, paged, homePage, prefs.pageOrder, appsByKey, movingId == null) {
             vm.layout.pageRows = if (paged) fitRows else 0
             vm.layout.homePage = homePage
             // The app drawer home used to be one page anchored to the bottom. Once, lift it so it fits on its page.
@@ -1895,3 +1906,6 @@ private fun AndroidWidget(item: HomeItem, vm: LauncherViewModel, width: Dp, heig
         modifier = Modifier.fillMaxSize(),
     )
 }
+
+/** How many rows home has upright, per column count, so sideways can show the same grid. */
+private const val UPRIGHT_ROWS_KEY = "upright_rows_"
