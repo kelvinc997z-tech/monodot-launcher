@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -159,10 +161,15 @@ fun AppDrawer(
     val headerDrag = rememberDraggableState { onHeaderDrag(it) }
 
     val search: @Composable () -> Unit = {
+      // On a wide screen (sideways, a tablet) the bar stays a comfortable width in the middle.
+      Box(
+          Modifier.fillMaxWidth().draggable(headerDrag, Orientation.Vertical, onDragStopped = { onHeaderDragStop(it) }),
+          contentAlignment = Alignment.TopCenter,
+      ) {
         Row(
             Modifier
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .draggable(headerDrag, Orientation.Vertical, onDragStopped = { onHeaderDragStop(it) })
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .clip(RoundedCornerShape(50))
                 .background(p.card)
@@ -191,6 +198,7 @@ fun AppDrawer(
                 Text("Clear", color = p.fg2, fontSize = 14.sp, modifier = Modifier.clickable { query = "" }.padding(start = 8.dp))
             }
         }
+      }
     }
 
     val menu: @Composable androidx.compose.foundation.layout.ColumnScope.(AppEntry, () -> Unit) -> Unit = { app, close ->
@@ -238,8 +246,14 @@ fun AppDrawer(
         Box(Modifier.weight(1f).fillMaxWidth()) {
           // No stretch at the ends: at the top, a pull down belongs to the drawer itself.
           CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-            if (prefs.drawerLayout == DrawerLayout.GRID) {
-                val cols = prefs.drawerColumns.coerceIn(3, 6)
+            if (prefs.drawerLayout == DrawerLayout.GRID) BoxWithConstraints(Modifier.fillMaxSize()) {
+                // The Columns setting is for the phone held upright. A wider screen (sideways, a tablet) gets more
+                // columns of about the same width instead of the same few stretched apart, so icons stay evenly spaced.
+                val chosen = prefs.drawerColumns.coerceIn(3, 6)
+                val conf = androidx.compose.ui.platform.LocalConfiguration.current
+                val shortSide = minOf(conf.screenWidthDp, conf.screenHeightDp).dp
+                val tile = ((shortSide - 20.dp) / chosen).coerceIn(64.dp, 112.dp * prefs.iconScale.coerceAtLeast(1f))
+                val cols = maxOf(chosen, kotlin.math.floor((maxWidth - 20.dp) / tile).toInt()).coerceAtMost(14)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(cols),
                     state = gridState,
@@ -258,9 +272,10 @@ fun AppDrawer(
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) { web() }
                 }
-            } else {
+            } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                // One column of names reads best at a phone's width, so on a wide screen it stays in the middle.
                 LazyColumn(
-                    Modifier.fillMaxSize().nestedScroll(nestedScroll),
+                    Modifier.widthIn(max = 640.dp).fillMaxSize().nestedScroll(nestedScroll),
                     state = listState,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 ) {
