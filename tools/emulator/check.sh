@@ -59,6 +59,21 @@ cutout() {
   sleep 4
 }
 
+# Opens the app drawer with a swipe up, trying a few swipe shapes until the drawer's search shows.
+# $1 is the screen width and $2 its height as it is turned now.
+drawer_open() {
+  local w=$1 h=$2
+  for spec in "60 15 250" "70 20 400" "85 25 180" "50 10 600"; do
+    set -- $spec
+    adb shell input swipe $((w / 2)) $((h * $1 / 100)) $((w / 2)) $((h * $2 / 100)) $3
+    sleep 3
+    if adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 && adb shell cat /sdcard/d.xml | grep -q 'Search apps\|Cari aplikasi'; then
+      echo "  drawer open (swipe $spec)"; return 0
+    fi
+  done
+  echo "DRAWER did not open"; FAIL=1; return 1
+}
+
 FAIL=0
 run_case() {
   local name=$1 size=$2 dens=$3 mode=$4 cut=${5:-none}
@@ -88,13 +103,13 @@ run_case() {
   notch "$name-3b-sideways-other-way"
   # Screen size in its upright shape (W across, H down), from the override or the physical size.
   read -r W0 H0 < <(adb shell wm size | tr -d '\r' | awk -F'[ x:]+' '/Override|Physical/{w=$3; h=$4} END{print w, h}')
-  # The app drawer, sideways: swipe up in the middle of the screen.
-  adb shell input swipe $((H0 / 2)) $((W0 * 80 / 100)) $((H0 / 2)) $((W0 * 20 / 100)) 300; sleep 3
+  # The app drawer, sideways.
+  drawer_open "$H0" "$W0"
   shot "$name-3c-drawer-sideways-other-way"
   notch "$name-3c-drawer-sideways-other-way"
   adb shell input keyevent KEYCODE_BACK; sleep 2
   rot 0
-  adb shell input swipe $((W0 / 2)) $((H0 * 80 / 100)) $((W0 / 2)) $((H0 * 30 / 100)) 300; sleep 3
+  drawer_open "$W0" "$H0"
   shot "$name-3d-drawer-upright"
   notch "$name-3d-drawer-upright"
   adb shell input keyevent KEYCODE_BACK; sleep 2
