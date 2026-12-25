@@ -66,7 +66,8 @@ def notch(window_file, ui_file):
     for node in re.finditer(r"<node ([^>]*?)/?>", u):
         a = node.group(1)
         if 'package="com.monodot.launcher"' not in a: continue
-        if 'clickable="true"' not in a and 'long-clickable="true"' not in a: continue
+        # Tappable things, and every piece of text (app names in the drawer are text, not buttons).
+        if 'clickable="true"' not in a and 'long-clickable="true"' not in a and not re.search(r'text="[^"]+"', a): continue
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', a)
         if not b: continue
         x0, y0, x1, y1 = map(int, b.groups())
@@ -77,7 +78,7 @@ def notch(window_file, ui_file):
                 d = re.search(r'(?:text|content-desc)="([^"]+)"', a)
                 hits.append(f"[{x0},{y0}][{x1},{y1}] {d.group(1) if d else ''}".strip())
     where = " ".join(f"[{c[0]},{c[1]}][{c[2]},{c[3]}]" for c in cut)
-    print(f"cutout {where}; {count} tappable things; " + ("CLEAR" if not hits else "OVERLAP " + "; ".join(hits)))
+    print(f"cutout {where}; {count} things; " + ("CLEAR" if not hits else "OVERLAP " + "; ".join(hits)))
 
 if __name__ == "__main__":
     if sys.argv[1] == "prefs": prefs(sys.argv[2], sys.argv[3])

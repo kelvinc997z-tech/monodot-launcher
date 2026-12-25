@@ -67,7 +67,7 @@ drawer_open() {
     set -- $spec
     adb shell input swipe $((w / 2)) $((h * $1 / 100)) $((w / 2)) $((h * $2 / 100)) $3
     sleep 3
-    if adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 && adb shell cat /sdcard/d.xml | grep -q 'Search apps\|Cari aplikasi'; then
+    if adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 && adb shell cat /sdcard/d.xml | grep -q 'class="android.widget.EditText" package="com.monodot.launcher"'; then
       echo "  drawer open (swipe $spec)"; return 0
     fi
   done
