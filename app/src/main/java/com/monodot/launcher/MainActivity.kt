@@ -57,6 +57,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Used by the emulator check (tools/emulator/check.sh) to open the app drawer without a swipe.
+        if (intent.getBooleanExtra(OPEN_DRAWER, false)) { DrawerRequests.flow.tryEmit(Unit); return }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             homePresses.tryEmit(away)
         }
@@ -76,4 +78,12 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val REQUEST_CONFIGURE = 7301
     }
+}
+
+/** Extra on a home intent that opens the app drawer, as a swipe up would. */
+const val OPEN_DRAWER = "com.monodot.launcher.OPEN_DRAWER"
+
+/** Asks the launcher screen to open the app drawer. */
+object DrawerRequests {
+    val flow = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 }
