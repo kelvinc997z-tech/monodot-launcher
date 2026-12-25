@@ -19,7 +19,7 @@ adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c 
   | tr -d '\r' | grep -E '^ *[a-zA-Z0-9_.]+/[a-zA-Z0-9_.$]+ *$' | sed 's/^ *//; s/ *$//' | grep -v "^$PKG/" > "$OUT/activities.txt"
 echo "Launcher activities: $(wc -l < "$OUT/activities.txt")"
 
-shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+shot() { echo "  shot $1 at $(adb shell date +%T | tr -d '\r')"; adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell "cat /data/data/$PKG/shared_prefs/monodot.xml" > "$OUT/$1.xml"; }
 items() { python3 tools/emulator/layout.py items "$OUT/$1.xml"; }
 rot() {
@@ -62,7 +62,7 @@ cutout() {
 FAIL=0
 run_case() {
   local name=$1 size=$2 dens=$3 mode=$4 cut=${5:-none}
-  echo "=== $name ($size @$dens, $mode, cutout $cut)"
+  echo "=== $name ($size @$dens, $mode, cutout $cut) $(adb shell date +%T | tr -d '\r')"
   adb logcat -c -b crash 2>/dev/null
   if [ "$size" = reset ]; then adb shell wm size reset; adb shell wm density reset; else adb shell wm size "$size"; adb shell wm density "$dens"; fi
   cutout "$cut"
@@ -121,7 +121,14 @@ run_case() {
   dump "$name-7-upright-after-cold"
   shot "$name-7-upright-after-cold"
   adb logcat -d -b crash > "$OUT/$name-crashes.txt" 2>/dev/null
-  if grep -q "$PKG" "$OUT/$name-crashes.txt"; then echo "CRASH  $name"; grep -m1 -A12 "FATAL EXCEPTION" "$OUT/$name-crashes.txt"; FAIL=1; else echo "NO CRASH $name"; fi
+  if grep -q "$PKG" "$OUT/$name-crashes.txt"; then
+    echo "CRASH  $name"; FAIL=1
+    # The release build is shrunk by R8: turn the stack back into real names and lines.
+    RT=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/retrace 2>/dev/null | head -1)
+    MAP=app/build/outputs/mapping/release/mapping.txt
+    if [ -n "$RT" ] && [ -f "$MAP" ]; then "$RT" "$MAP" "$OUT/$name-crashes.txt" > "$OUT/$name-crashes-retraced.txt" 2>&1; F="$OUT/$name-crashes-retraced.txt"; else F="$OUT/$name-crashes.txt"; fi
+    grep -m1 -A40 "FATAL EXCEPTION" "$F" | grep -E "Exception|com\.monodot" | head -15
+  else echo "NO CRASH $name"; fi
   same "$name-1-upright" "$name-2-sideways" "$name: upright -> sideways"
   same "$name-1-upright" "$name-3-upright-again" "$name: back upright"
   same "$name-1-upright" "$name-3b-sideways-other-way" "$name: sideways the other way"

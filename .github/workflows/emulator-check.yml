@@ -49,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp app/build/outputs/mapping/release/mapping.txt emu-out/ 2>/dev/null || true
           (cd emu-out && zip -qr ../emulator-check.zip .)
           # One pre-release per branch, so two checks running at once don't overwrite each other.
           TAG="emulator-check-$(echo "$GITHUB_REF_NAME" | tr '/' '-')"
