@@ -224,7 +224,7 @@ fun WallpaperPreview(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.statusSafe)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -253,7 +253,7 @@ fun WallpaperPreview(
             }
 
             // Bottom: page dots and the set button, kept clear of the navigation bar and within thumb reach.
-            val navPx = maxOf(WindowInsets.navigationBarsIgnoringVisibility.getBottom(density), navRes)
+            val navPx = maxOf(WindowInsets.navSafe.getBottom(density), navRes)
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -366,7 +366,7 @@ private fun MockHome(vm: LauncherViewModel, bottomGap: androidx.compose.ui.unit.
         Column(
             Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                .windowInsetsPadding(WindowInsets.statusSafe)
                 // The home screen sits above the buttons, so nothing overlaps.
                 .padding(top = 90.dp, bottom = bottomGap + 8.dp, start = 24.dp, end = 24.dp),
         ) {

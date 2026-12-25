@@ -251,10 +251,10 @@ fun HomeScreen(
             enter.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
         }
     }
-    val topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    val topInset = WindowInsets.statusSafe.asPaddingValues().calculateTopPadding()
     // Sideways, pages can't be rearranged: the pinch that shows them all works upright only.
     val turnedNow by rememberUpdatedState(androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
-    val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
+    val bottomInset = WindowInsets.navSafe.asPaddingValues().calculateBottomPadding()
 
     // Where the finger is on the home screen, watched without taking the touch, for the trash at the top.
     val finger = remember { mutableStateOf(Offset(0f, Float.MAX_VALUE)) }
@@ -341,7 +341,7 @@ fun HomeScreen(
         }
         // Sideways, the navigation bar or a camera cutout can sit at a side.
         val ld = androidx.compose.ui.platform.LocalLayoutDirection.current
-        val navSides = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().let { it.calculateLeftPadding(ld) + it.calculateRightPadding(ld) }
+        val navSides = WindowInsets.navSafe.asPaddingValues().let { it.calculateLeftPadding(ld) + it.calculateRightPadding(ld) }
         // The upright cell size: the screen's short side shared by the upright columns.
         val sideCell = run {
             val c = ((maxHeight - 12.dp * 2) / dataCols).coerceAtLeast(1.dp)
@@ -1121,8 +1121,8 @@ fun HomeScreen(
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.snapTo(v) }
                         }
                     }
-                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.statusSafe)
+                    .windowInsetsPadding(WindowInsets.navSafe)
                     .padding(top = if (paged) 6.dp else 2.dp, bottom = 10.dp),
                 // The first row sits right under the status bar, and the grid reaches down to the navigation bar.
                 verticalArrangement = Arrangement.Top,
@@ -1475,7 +1475,7 @@ fun HomeScreen(
         ) {
             Row(
                 Modifier
-                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.navSafe)
                     .padding(bottom = 16.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(p.cardHigh)
@@ -1505,7 +1505,7 @@ fun HomeScreen(
             Row(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.navSafe)
                     .padding(bottom = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
@@ -1539,7 +1539,7 @@ fun HomeScreen(
                 val homeK by animateFloatAsState(if (homeHot) 1.06f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "toHomeK")
                 Row(
                     Modifier
-                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                        .windowInsetsPadding(WindowInsets.statusSafe)
                         .padding(top = 12.dp)
                         .fillMaxWidth(0.88f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1592,7 +1592,7 @@ fun HomeScreen(
             } else
             Row(
                 Modifier
-                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.statusSafe)
                     .padding(top = 12.dp, start = 16.dp, end = 16.dp)
                     .graphicsLayer { scaleX = hotK; scaleY = hotK }
                     .clip(RoundedCornerShape(26.dp))
@@ -1645,7 +1645,7 @@ fun HomeScreen(
                         alpha = o
                         translationY = (1f - o) * 60.dp.toPx()
                     }
-                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.navSafe)
                     .padding(horizontal = 18.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

@@ -1,5 +1,7 @@
 package com.monodot.launcher.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -84,7 +86,7 @@ fun PageOverview(
             .clickable(remember { MutableInteractionSource() }, null) { onOpenPage(null) },
     ) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(vertical = 20.dp),
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusSafe).windowInsetsPadding(WindowInsets.navSafe).padding(vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text("Choose your home page", color = Color.White, fontSize = 20.sp)

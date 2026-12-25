@@ -118,7 +118,7 @@ fun SettingsScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(tab) { listState.scrollToItem(0) }
 
-    Column(Modifier.fillMaxSize().background(p.bg).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
+    Column(Modifier.fillMaxSize().background(p.bg).windowInsetsPadding(WindowInsets.statusSafe)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tab != null) {
                 Box(
@@ -474,7 +474,7 @@ fun SettingsScreen(
             item { Text("Monodot 3.1.12", color = p.fg3, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
                 }
             }
-            item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(32.dp)) }
+            item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navSafe).height(32.dp)) }
         }
         }
     }

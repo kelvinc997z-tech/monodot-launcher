@@ -208,8 +208,8 @@ fun AppDrawer(
             .fillMaxSize()
             .background(p.bg.copy(alpha = if (vm.prefs.menuBlur) vm.prefs.menuOpacity * 0.55f else vm.prefs.menuOpacity))
             // Fixed insets, so nothing shifts while the status bar slides in or out.
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+            .windowInsetsPadding(WindowInsets.statusSafe)
+            .windowInsetsPadding(WindowInsets.navSafe)
             .imePadding(),
     ) {
         // A strip at the top you can drag down to close; nothing drawn in it.

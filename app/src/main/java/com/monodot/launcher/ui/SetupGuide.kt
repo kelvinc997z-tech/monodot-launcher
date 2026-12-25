@@ -1,5 +1,7 @@
 package com.monodot.launcher.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -121,7 +123,7 @@ private fun SetupGuideSteps(vm: LauncherViewModel, isDefault: Boolean, onSetDefa
     ) {
         DotField(Modifier.fillMaxSize())
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp),
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusSafe).windowInsetsPadding(WindowInsets.navSafe).padding(horizontal = 28.dp),
         ) {
             // Progress dots, and a way out.
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {

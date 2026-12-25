@@ -2,6 +2,8 @@
 
 package com.monodot.launcher.ui.widgets
 
+import com.monodot.launcher.ui.navSafe
+import com.monodot.launcher.ui.statusSafe
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -233,7 +235,7 @@ fun WidgetPicker(
         }
     }
     val cell = 64.dp
-    Column(Modifier.fillMaxSize().background(p.bg).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
+    Column(Modifier.fillMaxSize().background(p.bg).windowInsetsPadding(WindowInsets.statusSafe)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Add widget", color = p.fg, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             PillButton("Close", primary = false, onClick = onClose)
@@ -289,7 +291,7 @@ fun WidgetPicker(
                     }
                 }
             }
-            item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).height(24.dp)) }
+            item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navSafe).height(24.dp)) }
         }
     }
 }
