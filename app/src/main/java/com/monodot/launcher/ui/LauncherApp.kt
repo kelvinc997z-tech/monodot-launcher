@@ -481,6 +481,7 @@ fun LauncherApp(vm: LauncherViewModel, homePresses: Flow<Boolean>) {
         pickerOpen = false
     }
 
+    LaunchedEffect(Unit) { com.monodot.launcher.DrawerRequests.flow.collect { openDrawer() } }
     LaunchedEffect(homePresses) {
         homePresses.collect { wasAway ->
             // Back to the home page: at once when coming back from an app, with a glide when already home.
