@@ -36,6 +36,7 @@ def prefs(acts_file, mode):
     print(f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
     <boolean name="setup_done" value="true" />
+    <boolean name="blur_access_asked" value="true" />
     <boolean name="home_only" value="{home_only}" />
     <int name="home_cols" value="4" />
     <string name="home_items">{j}</string>
