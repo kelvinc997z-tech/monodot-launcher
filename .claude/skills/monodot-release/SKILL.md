@@ -7,16 +7,16 @@ description: Build, publish and verify a new Monodot APK. Use whenever a change 
 
 1. **Bump the version.** In `app/build.gradle.kts`, raise `versionCode` by 1 and set the new `versionName`. Change the About line `Text("Monodot X.Y", …)` in `app/src/main/java/com/monodot/launcher/ui/SettingsScreen.kt` to match.
 
-2. **Try it on the emulator first. Never skip this.** Push the exact commit you will ship to a `check/<topic>` branch. The "Emulator check" workflow installs the release APK on an emulator, runs `tools/emulator/check.sh` (phone 1177x2576 and tablet 1600x2560, App drawer and Home screen only, upright, sideways, a drag, back upright, a cold start sideways) and publishes the screenshots and layout dumps as the `emulator-check` pre-release:
+2. **Try it on the emulator first. Never skip this.** Push the exact commit you will ship to a `check/<topic>` branch. The "Emulator check" workflow installs the release APK on an emulator, runs `tools/emulator/check.sh` (phone 1177x2576 and tablet 1600x2560, App drawer and Home screen only, upright, sideways, a drag, back upright, a cold start sideways) and publishes the screenshots and layout dumps as the `emulator-check-check-<topic>` pre-release (one per branch):
    ```bash
    git push origin HEAD:check/<topic>
    # wait for the "Emulator check" run on that branch, then:
    J=$(gh api repos/$R/actions/runs/$RID/jobs --jq '.jobs[0].id')
    gh api repos/$R/actions/jobs/$J/logs | grep -E "SAME|DIFF|CRASH|RESULT"
-   A=$(gh api repos/$R/releases/tags/emulator-check --jq '.assets[0].id')
+   A=$(gh api repos/$R/releases/tags/emulator-check-check-<topic> --jq '.assets[0].id')
    gh api -H "Accept: application/octet-stream" repos/$R/releases/assets/$A > emulator-check.zip
    ```
-   It must say `RESULT: ALL SAME` with no `CRASH` line. Open the pictures and look at them. Add checks to `tools/emulator/check.sh` for what the change touches. Fix and run again until it passes. A build that only compiles is not ready.
+   It must say `RESULT: ALL SAME` with no `CRASH` and no `OVERLAP` line (something tappable under the camera notch). Open the pictures and look at them. Add checks to `tools/emulator/check.sh` for what the change touches. Fix and run again until it passes. A build that only compiles is not ready.
 
 3. **Commit and push to `main`.** The workflow builds on every push:
    ```bash

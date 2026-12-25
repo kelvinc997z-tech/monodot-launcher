@@ -43,13 +43,15 @@ jobs:
         with:
           name: emulator-check
           path: emu-out/
-      # The pictures also go on a "emulator-check" pre-release, so they can be fetched like the APK.
+      # The pictures also go on an "emulator-check-<branch>" pre-release, so they can be fetched like the APK.
       - name: Publish pictures
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd emu-out && zip -qr ../emulator-check.zip .)
-          gh release delete emulator-check --yes --cleanup-tag || true
-          gh release create emulator-check emulator-check.zip --target "$GITHUB_SHA" --prerelease \
+          # One pre-release per branch, so two checks running at once don't overwrite each other.
+          TAG="emulator-check-$(echo "$GITHUB_REF_NAME" | tr '/' '-')"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" emulator-check.zip --target "$GITHUB_SHA" --prerelease \
             --title "Emulator check" --notes "Screenshots and layout dumps for commit $GITHUB_SHA."

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.monodot.launcher.ui
 
 import androidx.compose.foundation.layout.WindowInsets
