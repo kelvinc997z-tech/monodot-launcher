@@ -63,6 +63,11 @@ cutout() {
 # $1 is the screen width and $2 its height as it is turned now.
 drawer_open() {
   local w=$1 h=$2
+  is_open() { adb shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 && adb shell cat /sdcard/d.xml | grep -q 'class="android.widget.EditText" package="com.monodot.launcher"'; }
+  # Builds from 3.1.14 on open it on request; older ones need a swipe.
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME --ez com.monodot.launcher.OPEN_DRAWER true >/dev/null 2>&1
+  sleep 3
+  if is_open; then echo "  drawer open (asked)"; return 0; fi
   for spec in "60 15 250" "70 20 400" "85 25 180" "50 10 600"; do
     set -- $spec
     adb shell input swipe $((w / 2)) $((h * $1 / 100)) $((w / 2)) $((h * $2 / 100)) $3
