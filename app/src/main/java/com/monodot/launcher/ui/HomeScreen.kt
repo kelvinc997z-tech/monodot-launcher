@@ -1868,7 +1868,7 @@ private fun PlacedItem(
             val homeSize = prefs.homeSizeFor(app.key)
             val homeCols = prefs.homeColumns.coerceIn(3, 6)
             val roomBelow = vm.layout.occupantAt(pl.col, pl.row + 1, homeCols, item.id).let { it == null || it.isApp }
-            val iconSize = (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp)
+            val iconSize = (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp).coerceAtLeast(0.dp)
             AppTile(
                 app = app, iconSize = iconSize, style = prefs.iconStyle, shape = prefs.iconShape,
                 showLabel = labels, labelFont = prefs.labelFont, labelSize = homeSize,

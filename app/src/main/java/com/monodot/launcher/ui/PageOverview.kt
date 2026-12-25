@@ -94,7 +94,7 @@ fun PageOverview(
             Text("Swipe through your pages, tap one to open it", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
             Spacer(Modifier.height(18.dp))
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val cardW = minOf(maxWidth * 0.62f, (maxHeight - 96.dp) * aspect)
+                val cardW = minOf(maxWidth * 0.62f, (maxHeight - 96.dp) * aspect).coerceAtLeast(0.dp)
                 val side = (maxWidth - cardW) / 2
                 HorizontalPager(
                     state = pager,

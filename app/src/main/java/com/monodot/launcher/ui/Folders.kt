@@ -73,14 +73,15 @@ fun FolderTile(item: HomeItem, w: Int, h: Int, cell: Dp, vm: LauncherViewModel, 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val frame = if (single) {
-                (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp)
+                // Never below zero, even in the one tiny frame some phones draw while the screen changes shape.
+                (cell * (if (labels) 0.56f else 0.70f) * prefs.iconScale).coerceAtMost(cell - 8.dp).coerceAtLeast(0.dp)
             } else null
             val fw = frame ?: maxWidth
             val fh = frame ?: maxHeight
             WidgetFrame(item, w, h, true, onClick = onOpen, onLongPress = null, modifier = Modifier.size(fw, fh)) {
                 val (gc, gr) = folderGrid(w, h)
                 val slots = gc * gr
-                val pad = if (single) fw * 0.16f else 12.dp
+                val pad = (if (single) fw * 0.16f else 12.dp).coerceIn(0.dp, minOf(fw, fh) / 2)
                 val icon = min((fw - pad * 2) / gc, (fh - pad * 2) / gr) * (if (single) 0.9f else 0.78f)
                 Column(
                     Modifier.padding(pad),
