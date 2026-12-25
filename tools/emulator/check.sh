@@ -40,12 +40,32 @@ same() {
   if [ "$(items "$1")" = "$(items "$2")" ]; then echo "SAME   $3"; else echo "DIFF   $3"; diff <(items "$1" | tr ',' '\n') <(items "$2" | tr ',' '\n') | head -20; FAIL=1; fi
 }
 
+# Where the camera notch or hole is, and whether anything Monodot draws that can be tapped sits under it.
+# uiautomator lists Monodot's tappable things (apps, widgets, buttons) with their bounds.
+notch() {
+  adb shell dumpsys window displays | tr -d '\r' > "$OUT/$1-window.txt"
+  if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; then
+    adb shell cat /sdcard/ui.xml > "$OUT/$1-ui.xml"
+    local r; r=$(python3 tools/emulator/layout.py notch "$OUT/$1-window.txt" "$OUT/$1-ui.xml")
+    echo "NOTCH  $1: $r"
+    case "$r" in *OVERLAP*) FAIL=1;; esac
+  else
+    echo "NOTCH  $1: could not read the screen's elements"
+  fi
+}
+cutout() {
+  for o in tall hole corner double waterfall; do adb shell cmd overlay disable --user 0 com.android.internal.display.cutout.emulation.$o >/dev/null 2>&1; done
+  [ "$1" != none ] && adb shell cmd overlay enable --user 0 com.android.internal.display.cutout.emulation.$1
+  sleep 4
+}
+
 FAIL=0
 run_case() {
-  local name=$1 size=$2 dens=$3 mode=$4
-  echo "=== $name ($size @$dens, $mode)"
+  local name=$1 size=$2 dens=$3 mode=$4 cut=${5:-none}
+  echo "=== $name ($size @$dens, $mode, cutout $cut)"
   adb logcat -c -b crash 2>/dev/null
-  adb shell wm size "$size"; adb shell wm density "$dens"
+  if [ "$size" = reset ]; then adb shell wm size reset; adb shell wm density reset; else adb shell wm size "$size"; adb shell wm density "$dens"; fi
+  cutout "$cut"
   rot 0
   seed "$mode"
   home
@@ -53,15 +73,35 @@ run_case() {
   dump "$name-0-seeded"
   shot "$name-1-upright"
   dump "$name-1-upright"
+  notch "$name-1-upright"
   rot 1
   shot "$name-2-sideways"
   dump "$name-2-sideways"
+  notch "$name-2-sideways"
   rot 0
   shot "$name-3-upright-again"
   dump "$name-3-upright-again"
+  # The other way round: the notch ends up on the other side.
+  rot 3
+  shot "$name-3b-sideways-other-way"
+  dump "$name-3b-sideways-other-way"
+  notch "$name-3b-sideways-other-way"
+  # Screen size in its upright shape (W across, H down), from the override or the physical size.
+  read -r W0 H0 < <(adb shell wm size | tr -d '\r' | awk -F'[ x:]+' '/Override|Physical/{w=$3; h=$4} END{print w, h}')
+  # The app drawer, sideways: swipe up in the middle of the screen.
+  adb shell input swipe $((H0 / 2)) $((W0 * 80 / 100)) $((H0 / 2)) $((W0 * 20 / 100)) 300; sleep 3
+  shot "$name-3c-drawer-sideways-other-way"
+  notch "$name-3c-drawer-sideways-other-way"
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  rot 0
+  adb shell input swipe $((W0 / 2)) $((H0 * 80 / 100)) $((W0 / 2)) $((H0 * 30 / 100)) 300; sleep 3
+  shot "$name-3d-drawer-upright"
+  notch "$name-3d-drawer-upright"
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  dump "$name-3e-upright-after-turns"
   # Turn again, then hold an icon and drag it while sideways. Nothing may change.
   rot 1
-  read -r W H < <(adb shell wm size | tr -d '\r' | awk -F'[ x]' '/Override/{print $3, $4}')
+  W=$W0; H=$H0
   adb shell input swipe $((H * 30 / 100)) $((W * 60 / 100)) $((H * 55 / 100)) $((W * 40 / 100)) 2500 &
   sleep 2; shot "$name-4a-sideways-while-dragging"; wait
   sleep 3
@@ -84,16 +124,20 @@ run_case() {
   if grep -q "$PKG" "$OUT/$name-crashes.txt"; then echo "CRASH  $name"; grep -m1 -A12 "FATAL EXCEPTION" "$OUT/$name-crashes.txt"; FAIL=1; else echo "NO CRASH $name"; fi
   same "$name-1-upright" "$name-2-sideways" "$name: upright -> sideways"
   same "$name-1-upright" "$name-3-upright-again" "$name: back upright"
+  same "$name-1-upright" "$name-3b-sideways-other-way" "$name: sideways the other way"
+  same "$name-1-upright" "$name-3e-upright-after-turns" "$name: upright after both turns and the drawer"
   same "$name-1-upright" "$name-4-sideways-after-drag" "$name: drag while sideways"
   same "$name-1-upright" "$name-4b-sideways-after-back" "$name: back key while sideways"
   same "$name-1-upright" "$name-5-upright-after-drag" "$name: upright after the drag"
   same "$name-1-upright" "$name-7-upright-after-cold" "$name: cold start sideways, then upright"
 }
 
+run_case notch-tall-drawer reset 0 drawer tall
+run_case notch-hole-homeonly reset 0 homeonly hole
 run_case phone-drawer   1177x2576 450 drawer
 run_case phone-homeonly 1177x2576 450 homeonly
 run_case tablet-drawer  1600x2560 320 drawer
 run_case tablet-homeonly 1600x2560 320 homeonly
-adb shell wm size reset; adb shell wm density reset
+adb shell wm size reset; adb shell wm density reset; cutout none
 echo "RESULT: $([ $FAIL = 0 ] && echo ALL SAME || echo SOME DIFFERENT)" | tee "$OUT/result.txt"
 exit 0

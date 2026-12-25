@@ -50,6 +50,35 @@ def items(xml_file):
     # Positions and sizes only, sorted, so the comparison is about where things are.
     print(",".join(sorted(f"{o.get('id')}:{o.get('app', o.get('widget', 'folder'))}@{o.get('c')}/{o.get('r')}/{o.get('w')}x{o.get('h')}" for o in arr)))
 
+def rects(text):
+    return [tuple(int(v) for v in m) for m in re.findall(r"Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)", text)]
+
+def notch(window_file, ui_file):
+    """Prints where the cutout is and every tappable Monodot element that overlaps it."""
+    t = open(window_file).read()
+    m = re.search(r"boundingRect=\{Bounds=\[(.*?)\]", t)
+    cut = [r for r in rects(m.group(1)) if r[2] > r[0] and r[3] > r[1]] if m else []
+    if not cut:
+        print("no cutout on this screen"); return
+    u = open(ui_file).read()
+    hits, count = [], 0
+    for node in re.finditer(r"<node ([^>]*?)/?>", u):
+        a = node.group(1)
+        if 'package="com.monodot.launcher"' not in a: continue
+        if 'clickable="true"' not in a and 'long-clickable="true"' not in a: continue
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', a)
+        if not b: continue
+        x0, y0, x1, y1 = map(int, b.groups())
+        if x1 - x0 > 900 and y1 - y0 > 900: continue  # the whole screen, not one thing
+        count += 1
+        for c in cut:
+            if x0 < c[2] and c[0] < x1 and y0 < c[3] and c[1] < y1:
+                d = re.search(r'(?:text|content-desc)="([^"]+)"', a)
+                hits.append(f"[{x0},{y0}][{x1},{y1}] {d.group(1) if d else ''}".strip())
+    where = " ".join(f"[{c[0]},{c[1]}][{c[2]},{c[3]}]" for c in cut)
+    print(f"cutout {where}; {count} tappable things; " + ("CLEAR" if not hits else "OVERLAP " + "; ".join(hits)))
+
 if __name__ == "__main__":
     if sys.argv[1] == "prefs": prefs(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "notch": notch(sys.argv[2], sys.argv[3])
     else: items(sys.argv[2])
