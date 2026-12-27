@@ -5,6 +5,7 @@
 set -u
 PKG=com.monodot.launcher
 APK=app/build/outputs/apk/release/app-release.apk
+TIRAI_APK=tools/emulator/tirai-standin/build/outputs/apk/debug/tirai-standin-debug.apk
 OUT=emu-out
 mkdir -p "$OUT"
 adb wait-for-device
@@ -30,7 +31,7 @@ rot() {
 home() { adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; sleep 7; }
 seed() {
   adb shell am force-stop "$PKG"
-  python3 tools/emulator/layout.py prefs "$OUT/activities.txt" "$1" > "$OUT/seed.xml"
+  python3 tools/emulator/layout.py prefs "$OUT/activities.txt" "$@" > "$OUT/seed.xml"
   adb push "$OUT/seed.xml" /data/local/tmp/monodot.xml >/dev/null
   adb shell "D=/data/data/$PKG; U=\$(stat -c %u \$D); mkdir -p \$D/shared_prefs; cp /data/local/tmp/monodot.xml \$D/shared_prefs/monodot.xml; chown -R \$U:\$U \$D/shared_prefs; chmod 771 \$D/shared_prefs; chmod 660 \$D/shared_prefs/monodot.xml; restorecon -R \$D/shared_prefs"
 }
@@ -166,5 +167,38 @@ run_case phone-homeonly 1177x2576 450 homeonly
 run_case tablet-drawer  1600x2560 320 drawer
 run_case tablet-homeonly 1600x2560 320 homeonly
 adb shell wm size reset; adb shell wm density reset; cutout none
+
+# ---- Swipe down on home: the phone's own panel without Tirai, and Tirai asked when it is there.
+shade_open() { adb shell dumpsys window | tr -d '\r' | grep -E "mCurrentFocus|mFocusedWindow" | grep -q "NotificationShade"; }
+swipe_down() {
+  read -r SW SH < <(adb shell wm size | tr -d '\r' | awk -F'[ x:]+' '/Override|Physical/{w=$3; h=$4} END{print w, h}')
+  adb shell input swipe $((SW / 2)) $((SH * 45 / 100)) $((SW / 2)) $((SH * 80 / 100)) 200; sleep 3
+}
+pull_case() {
+  local name=$1 action=$2
+  echo "=== $name (swipe down: $action) $(adb shell date +%T | tr -d '\r')"
+  adb logcat -c 2>/dev/null; adb logcat -c -b crash 2>/dev/null
+  rot 0
+  seed drawer "swipe_down=$action" "swipe_down_home=$action"
+  home
+  swipe_down
+  shot "$name"
+  if shade_open; then echo "PANEL  $name: the phone's panel opened"; else echo "PANEL  $name: NO PANEL"; FAIL=1; fi
+  adb shell cmd statusbar collapse; sleep 2
+  if adb logcat -d -s TiraiStandIn:I | grep -q "OPEN_PANEL received"; then echo "TIRAI  $name: stand-in was asked"; else echo "TIRAI  $name: stand-in not asked"; fi
+  adb logcat -d -b crash > "$OUT/$name-crashes.txt" 2>/dev/null
+  if grep -q "$PKG" "$OUT/$name-crashes.txt"; then echo "CRASH  $name"; FAIL=1; else echo "NO CRASH $name"; fi
+}
+adb uninstall id.tirai >/dev/null 2>&1
+pull_case pull-notifications-no-tirai NOTIFICATIONS
+pull_case pull-quicksettings-no-tirai QUICK_SETTINGS
+if [ -f "$TIRAI_APK" ]; then
+  adb install -r "$TIRAI_APK" >/dev/null && adb shell am start -W -n id.tirai/.Start >/dev/null
+  pull_case pull-notifications-with-standin NOTIFICATIONS
+  pull_case pull-quicksettings-with-standin QUICK_SETTINGS
+  adb uninstall id.tirai >/dev/null 2>&1
+else
+  echo "TIRAI  stand-in app was not built"
+fi
 echo "RESULT: $([ $FAIL = 0 ] && echo ALL SAME || echo SOME DIFFERENT)" | tee "$OUT/result.txt"
 exit 0

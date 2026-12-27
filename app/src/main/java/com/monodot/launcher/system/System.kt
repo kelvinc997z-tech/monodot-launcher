@@ -105,8 +105,22 @@ object StatusBar {
     /** Pulls down quick settings. */
     fun expandQuickSettings(context: Context) = call(context, "expandSettingsPanel")
 
+    /**
+     * Tirai (id.tirai) replaces the phone's panel, and Android then drops the call below without a word.
+     * Tirai opens its own panel on this instead. When it is off or not installed nobody listens,
+     * and the phone's panel opens as before.
+     */
+    private fun askTirai(context: Context) {
+        runCatching {
+            context.sendBroadcast(
+                Intent("id.tirai.OPEN_PANEL").setPackage("id.tirai").addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            )
+        }
+    }
+
     @SuppressLint("WrongConstant", "PrivateApi")
     private fun call(context: Context, method: String) {
+        askTirai(context)
         runCatching {
             val service = context.getSystemService("statusbar") ?: return
             Class.forName("android.app.StatusBarManager").getMethod(method).invoke(service)

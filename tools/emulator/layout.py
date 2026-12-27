@@ -1,7 +1,7 @@
 """Helpers for tools/emulator/check.sh: writes Monodot's preferences with a test home, and reads the saved home back."""
 import html, json, re, sys
 
-def prefs(acts_file, mode):
+def prefs(acts_file, mode, extra=()):
     # Monodot keys apps by the full component name; the activity list gives short ones (pkg/.Class).
     acts = []
     for l in open(acts_file):
@@ -33,6 +33,8 @@ def prefs(acts_file, mode):
     items += [{"id": 40, "w": 1, "h": 1, "c": 2, "r": 9, "folder": [a(15), a(16), a(17)]}]
     j = html.escape(json.dumps(items), quote=True)
     home_only = "true" if mode == "homeonly" else "false"
+    # Extra string settings, as key=value (for example swipe_down=QUICK_SETTINGS).
+    extras = "".join(f'    <string name="{k}">{html.escape(v)}</string>\n' for k, v in (e.split("=", 1) for e in extra))
     print(f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
     <boolean name="setup_done" value="true" />
@@ -40,7 +42,7 @@ def prefs(acts_file, mode):
     <boolean name="home_only" value="{home_only}" />
     <int name="home_cols" value="4" />
     <string name="home_items">{j}</string>
-</map>""")
+{extras}</map>""")
 
 def items(xml_file):
     t = open(xml_file).read()
@@ -81,6 +83,6 @@ def notch(window_file, ui_file):
     print(f"cutout {where}; {count} things; " + ("CLEAR" if not hits else "OVERLAP " + "; ".join(hits)))
 
 if __name__ == "__main__":
-    if sys.argv[1] == "prefs": prefs(sys.argv[2], sys.argv[3])
+    if sys.argv[1] == "prefs": prefs(sys.argv[2], sys.argv[3], sys.argv[4:])
     elif sys.argv[1] == "notch": notch(sys.argv[2], sys.argv[3])
     else: items(sys.argv[2])

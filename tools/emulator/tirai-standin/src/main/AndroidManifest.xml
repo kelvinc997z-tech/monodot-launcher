@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Tirai stand-in">
+        <!-- Started once by the check, so the app is no longer in the stopped state. -->
+        <activity android:name=".Start" android:exported="true" />
+        <!-- Like Tirai 1.6: only senders holding EXPAND_STATUS_BAR may ask. -->
+        <receiver
+            android:name=".OpenPanel"
+            android:exported="true"
+            android:permission="android.permission.EXPAND_STATUS_BAR">
+            <intent-filter>
+                <action android:name="id.tirai.OPEN_PANEL" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

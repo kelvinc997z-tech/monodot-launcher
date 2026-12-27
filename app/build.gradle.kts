@@ -12,8 +12,8 @@ android {
         applicationId = "com.monodot.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 94
-        versionName = "3.1.14"
+        versionCode = 95
+        versionName = "3.1.15"
     }
 
     // A fixed signing key, so every new build installs over the old one.

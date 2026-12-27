@@ -34,6 +34,8 @@
         <intent>
             <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
         </intent>
+        <!-- Tirai, the owner's status bar app: Monodot asks it to open its panel on a swipe down. -->
+        <package android:name="id.tirai" />
         <!-- Icon packs. -->
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
         <intent><action android:name="com.novalauncher.THEME" /></intent>
